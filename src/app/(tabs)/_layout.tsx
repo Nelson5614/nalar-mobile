@@ -44,6 +44,10 @@ export default function TabsLayout() {
         }}
       />
       <Tabs.Screen
+        name="credits"
+        options={{ title: 'Credits', tabBarIcon: ({ color }) => <TabIcon name="creditcard.fill" color={color} /> }}
+      />
+      <Tabs.Screen
         name="me"
         options={{ title: 'Me', tabBarIcon: ({ color }) => <TabIcon name="person.crop.circle" color={color} /> }}
       />

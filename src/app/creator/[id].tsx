@@ -4,6 +4,7 @@ import { SymbolView } from 'expo-symbols';
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
+import { BadgeIcon } from '@/components/badge-icon';
 import { CircleCard } from '@/components/circles';
 import { ThemedText } from '@/components/themed-text';
 import { Avatar, Button, ErrorText } from '@/components/ui';
@@ -93,6 +94,7 @@ export default function CreatorProfile() {
               <View style={styles.badges}>
                 {loaded.profile.badges.map((badge) => (
                   <View key={badge.slug} style={[styles.badge, { backgroundColor: theme.backgroundElement }]}>
+                    <BadgeIcon slug={badge.slug} name={badge.name} size={20} />
                     <ThemedText type="smallBold">{badge.name}</ThemedText>
                   </View>
                 ))}
@@ -369,7 +371,14 @@ const styles = StyleSheet.create({
   identity: { flexDirection: 'row', alignItems: 'center', gap: Spacing.three },
   identityText: { flex: 1, gap: Spacing.half },
   badges: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two },
-  badge: { borderRadius: 12, paddingHorizontal: Spacing.two, paddingVertical: Spacing.half },
+  badge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.one,
+    borderRadius: 12,
+    paddingHorizontal: Spacing.two,
+    paddingVertical: Spacing.half,
+  },
   tabRow: { borderBottomWidth: StyleSheet.hairlineWidth, marginHorizontal: Spacing.three },
   tabs: { gap: Spacing.four },
   tab: { paddingVertical: Spacing.two, borderBottomWidth: 2 },

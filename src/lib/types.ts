@@ -14,6 +14,7 @@ export type Me = {
   email?: string;
   email_verified: boolean;
   credit_balance: number;
+  badges?: { slug: string; name: string; icon_path?: string | null }[];
   [key: string]: unknown;
 };
 
@@ -294,4 +295,91 @@ export type CircleSession = {
   scheduled_for: string;
   duration_minutes: number;
   status: 'scheduled' | 'live' | 'ended' | 'cancelled' | string;
+};
+
+export type ShopProduct = {
+  id: number;
+  title: string;
+  description?: string | null;
+  type: 'physical' | 'digital';
+  price_credits: number;
+  inventory_count: number | null;
+  cover_image_url: string | null;
+  images?: { id: number; url: string | null }[];
+  reviews_count?: number;
+  reviews_avg_rating?: number | string | null;
+  creator?: { id: number; name: string; profile_photo_url?: string | null } | null;
+};
+
+export type ShippingAddress = {
+  recipient_name: string;
+  line1: string;
+  line2: string | null;
+  city: string;
+  region: string | null;
+  postal_code: string | null;
+  country: string;
+  phone: string | null;
+};
+
+export type SavedAddress = ShippingAddress & { id: number; is_default: boolean };
+
+export type ShopOrder = {
+  id: number;
+  status: string;
+  quantity: number;
+  credits_spent: number;
+  created_at: string | null;
+  shipped_at: string | null;
+  delivered_at: string | null;
+  funds_released_at: string | null;
+  disputed_at: string | null;
+  refunded_at: string | null;
+  product: { id: number; title: string; type: string; cover_image_url: string | null } | null;
+};
+
+export type CreditTransaction = {
+  id: number;
+  amount: number;
+  type: string;
+  description: string | null;
+  created_at: string | null;
+  media: { id: number; title: string } | null;
+};
+
+export type CreditPackage = { id: number; credits?: number; amount?: number; price: number; label?: string };
+
+export type UnlockedItem = {
+  id: number;
+  created_at: string | null;
+  media: {
+    id: number;
+    public_id: string | null;
+    title: string;
+    mux_playback_id: string | null;
+    thumbnail_url: string | null;
+    thumbnail_token: string | null;
+  } | null;
+};
+
+export type SupportTicket = {
+  public_id: string;
+  type: string;
+  status: string;
+  priority?: string;
+  reason: string;
+  created_at: string | null;
+  updated_at?: string | null;
+  messages: { id: number; body: string; author: string; created_at: string | null }[];
+};
+
+export type BadgeRules = { mode: 'all' | 'any'; rules: string[] };
+
+export type BadgeExplainer = {
+  slug: string;
+  name: string;
+  description: string | null;
+  manual_award: boolean;
+  award: BadgeRules;
+  revoke: BadgeRules;
 };

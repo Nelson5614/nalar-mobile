@@ -86,6 +86,7 @@ describe('<CreatorProfile />', () => {
     expect(await screen.findByText('Sarah Creator')).toBeTruthy();
     expect(screen.getByText('Lighting and lenses.')).toBeTruthy();
     expect(screen.getByText('Verified')).toBeTruthy();
+    expect(screen.getByLabelText('Verified badge')).toBeTruthy();
     expect(screen.getByText('1 subscriber · 2 videos')).toBeTruthy();
     expect(screen.getByRole('tab', { name: 'Videos', selected: true })).toBeTruthy();
     expect(screen.getByRole('tab', { name: 'Series' })).toBeTruthy();

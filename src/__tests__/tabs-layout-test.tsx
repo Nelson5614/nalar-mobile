@@ -21,6 +21,13 @@ jest.mock('expo-router', () => {
 });
 
 describe('the tab bar', () => {
+  test('has Credits as its own tab, between Inbox and Me', async () => {
+    await render(<TabsLayout />);
+
+    expect(Object.keys(mockScreens)).toEqual(['home', 'sparks', 'inbox', 'credits', 'me']);
+    expect((mockScreens.credits as { title?: string }).title).toBe('Credits');
+  });
+
   test.each([
     [0, undefined],
     [4, 4],

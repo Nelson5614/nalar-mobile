@@ -45,6 +45,10 @@ export function SessionProvider({ children }: PropsWithChildren) {
     // Revoking on the server is best effort; the device forgets the token either way.
     await api.post('/api/v1/auth/logout').catch(() => {});
     await tokenStore.clear();
+    // The cart is saved on the phone, so the next person to sign in would see
+    // it. Loaded here rather than at the top so screens that never touch the
+    // shop do not open the file.
+    (await import('@/lib/cart')).cart.clear();
     await reload();
   }, [reload]);
 
