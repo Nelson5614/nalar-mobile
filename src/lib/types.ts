@@ -14,7 +14,10 @@ export type Me = {
   email?: string;
   email_verified: boolean;
   credit_balance: number;
+  public_id?: string | null;
+  profile_photo_url?: string | null;
   badges?: { slug: string; name: string; icon_path?: string | null }[];
+  roles?: string[];
   [key: string]: unknown;
 };
 
@@ -382,4 +385,43 @@ export type BadgeExplainer = {
   manual_award: boolean;
   award: BadgeRules;
   revoke: BadgeRules;
+};
+
+export type CreatorDashboard = {
+  stats: {
+    earnings: number;
+    earningsThisMonth: number;
+    followers: number;
+    payingSubscribers: number;
+    circleMembers: number;
+    totalViews: number;
+    recentViews: number;
+    uniqueViewers: number;
+    averageWatchPercentage: number;
+    watchTimeHours: number;
+    availableBalance: number;
+    heldBalance: number;
+    payoutThreshold: number;
+    recentWindowDays: number;
+  };
+  earningsBySource: { key: string; label: string; amount: number; share: number }[];
+  monthlyEarningsChart: { labels: string[]; data: number[] };
+  needsAttention: { ordersAwaitingFulfilment: number; upcomingConsultations: number; payoutsInFlight: number };
+  upcomingBookings: {
+    id: number;
+    fan: string | null;
+    title: string | null;
+    scheduled_for: string | null;
+    duration_minutes: number | null;
+  }[];
+  topMedia: {
+    id: number;
+    public_id: string | null;
+    title: string;
+    views: number;
+    thumbnail_url: string | null;
+    is_premium?: boolean;
+  }[];
+  payouts: { id: number; amount: number; status: string; processed_at: string | null }[];
+  isVerified?: boolean;
 };

@@ -57,7 +57,7 @@ beforeEach(() => jest.clearAllMocks());
 describe('account settings', () => {
   test('Me opens account settings, which lists password, two-step sign-in and devices', async () => {
     await render(<Me />);
-    await fireEvent.press(screen.getByRole('button', { name: 'Account settings' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Settings' }));
     expect(mockPush).toHaveBeenCalledWith('/settings');
 
     mockGet.mockResolvedValue({ data: { enabled: true, pending: false } });

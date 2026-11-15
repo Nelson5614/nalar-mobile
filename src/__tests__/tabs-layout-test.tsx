@@ -28,6 +28,13 @@ describe('the tab bar', () => {
     expect((mockScreens.credits as { title?: string }).title).toBe('Credits');
   });
 
+  // The creator pages open from the Me menu, as on the web, not from the tab bar.
+  test('has no Studio tab', async () => {
+    await render(<TabsLayout />);
+
+    expect(mockScreens.studio).toBeUndefined();
+  });
+
   test.each([
     [0, undefined],
     [4, 4],
