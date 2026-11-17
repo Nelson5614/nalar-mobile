@@ -20,6 +20,20 @@ export function timeAgo(iso: string | null | undefined, now = Date.now()): strin
   return 'just now';
 }
 
+/** "Ends in 23 hours" for a poll, or "Ended" once it has. */
+export function timeLeft(iso: string | null | undefined, now = Date.now()): string {
+  if (!iso) return '';
+  const seconds = Math.floor((new Date(iso).getTime() - now) / 1000);
+  if (seconds <= 0) return 'Ended';
+
+  for (const [unit, size] of UNITS) {
+    const count = Math.floor(seconds / size);
+    if (count >= 1) return `Ends in ${count} ${unit}${count === 1 ? '' : 's'}`;
+  }
+
+  return 'Ends in under a minute';
+}
+
 /** "Nov 2, 2026", the web's formatDate. */
 export const shortDate = (iso?: string | null) =>
   iso ? new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : null;

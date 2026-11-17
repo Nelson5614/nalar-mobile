@@ -1,4 +1,4 @@
-import { compactCount, shortDate, timeAgo } from '@/lib/time';
+import { compactCount, shortDate, timeAgo, timeLeft } from '@/lib/time';
 
 const now = new Date('2026-11-03T12:00:00Z').getTime();
 
@@ -36,5 +36,20 @@ describe('compactCount', () => {
     [2_500_000, '2.5M'],
   ])('%d reads as %s', (count, expected) => {
     expect(compactCount(count)).toBe(expected);
+  });
+});
+
+describe('timeLeft', () => {
+  const now = Date.parse('2026-11-17T12:00:00Z');
+
+  test('says how long a poll has left, as the web poll does', () => {
+    expect(timeLeft('2026-11-18T11:00:00Z', now)).toBe('Ends in 23 hours');
+    expect(timeLeft('2026-11-17T12:45:00Z', now)).toBe('Ends in 45 minutes');
+    expect(timeLeft('2026-11-17T13:00:00Z', now)).toBe('Ends in 1 hour');
+  });
+
+  test('an ended poll says so, and no date says nothing', () => {
+    expect(timeLeft('2026-11-17T11:00:00Z', now)).toBe('Ended');
+    expect(timeLeft(null, now)).toBe('');
   });
 });

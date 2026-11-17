@@ -45,7 +45,13 @@ const SECTIONS: Section[] = [
     path: '/channel-subscription',
     about: 'A monthly price that unlocks all your premium content',
   },
-  { name: 'Engagement', tab: 'engagement', icon: 'bubble.left.and.bubble.right', about: 'Polls and suggestions' },
+  {
+    name: 'Engagement',
+    tab: 'engagement',
+    icon: 'bubble.left.and.bubble.right',
+    path: '/engagement',
+    about: 'Polls and fan suggestions',
+  },
 ];
 
 export default function CreatorStudio() {
