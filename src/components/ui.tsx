@@ -93,7 +93,7 @@ export function Button({
   );
 }
 
-export function Field({ label, error, ...input }: TextInputProps & { label: string; error?: string }) {
+export function Field({ label, error, style, ...input }: TextInputProps & { label: string; error?: string }) {
   const theme = useTheme();
 
   return (
@@ -102,6 +102,9 @@ export function Field({ label, error, ...input }: TextInputProps & { label: stri
       <TextInput
         accessibilityLabel={label}
         placeholderTextColor={theme.textSecondary}
+        {...input}
+        // A passed style adds to the field's own (a taller box, say) rather
+        // than replacing it and losing the background.
         style={[
           styles.input,
           {
@@ -109,8 +112,8 @@ export function Field({ label, error, ...input }: TextInputProps & { label: stri
             backgroundColor: theme.backgroundElement,
             borderColor: error ? theme.danger : 'transparent',
           },
+          style,
         ]}
-        {...input}
       />
       {error ? <ErrorText>{error}</ErrorText> : null}
     </View>

@@ -89,6 +89,16 @@ describe('<Home /> feed', () => {
     expect(mockPush).toHaveBeenCalledWith('/search');
   });
 
+  // The web's phone header has the same round Upload button for anyone signed in.
+  test('the upload button opens the upload form', async () => {
+    mockGet.mockResolvedValue(page([video(1)]));
+    await render(<Home />);
+
+    await fireEvent.press(await screen.findByRole('button', { name: 'Upload' }));
+
+    expect(mockPush).toHaveBeenCalledWith('/upload');
+  });
+
   test('an empty feed says so', async () => {
     mockGet.mockResolvedValue(page([]));
 

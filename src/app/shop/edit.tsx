@@ -9,6 +9,7 @@ import { MaxContentWidth, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { ApiError } from '@/lib/api';
 import type { Picked } from '@/lib/chat-media';
+import { estimate } from '@/lib/earnings';
 import { api } from '@/lib/session';
 import { blobOf, pickImages, pickProductFile, pickVideo, type ProductFileKind } from '@/lib/shop-media';
 import type { ManagedProduct, ProductAsset, SellerShop, ShopEarnings } from '@/lib/types';
@@ -54,16 +55,6 @@ function fromProduct(product: ManagedProduct): FormState {
     allow_download: product.type === 'digital' && !!product.allow_download,
     is_active: !!product.is_active,
   };
-}
-
-// The web's EstimatedEarnings, with the shop's own fee (SHOP-26).
-function estimate(credits: string, earnings: ShopEarnings) {
-  const fee = Number.isFinite(earnings.platform_fee_percentage)
-    ? Math.min(100, Math.max(0, earnings.platform_fee_percentage))
-    : 25;
-  const value = Math.max(0, Number(credits) || 0) * Math.max(0, earnings.credit_value_lsl || 0) * (1 - fee / 100);
-
-  return `M${value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
 // The web's product form from My Shop. Saving follows the web's order: a new

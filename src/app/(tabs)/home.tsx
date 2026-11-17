@@ -7,6 +7,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ThemedText } from '@/components/themed-text';
 import { Button, ErrorText } from '@/components/ui';
+import { CONTENT_CATEGORIES } from '@/constants/categories';
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { ApiError } from '@/lib/api';
@@ -15,9 +16,7 @@ import { compactCount, timeAgo } from '@/lib/time';
 import type { FeedItem, FeedPage } from '@/lib/types';
 
 const ALL = 'All';
-// The web's list (resources/js/constants/categories.js in the Nalar repo).
-// media.category is free text on the server, so the two must be kept in step.
-const CATEGORIES = [ALL, 'Music', 'Entertainment', 'Culture Preservation', 'Education', 'Spirituality', 'News'];
+const CATEGORIES = [ALL, ...CONTENT_CATEGORIES];
 
 const fetchPage = (page: number, category: string) =>
   api.get<FeedPage>(
@@ -104,7 +103,21 @@ export default function Home() {
   return (
     <SafeAreaView edges={['top']} style={[styles.fill, { backgroundColor: theme.background }]}>
       <View style={styles.header}>
-        <ThemedText type="subtitle">Home</ThemedText>
+        <View style={styles.titleRow}>
+          <ThemedText type="subtitle">Home</ThemedText>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Upload"
+            onPress={() => router.push('/upload')}
+            hitSlop={8}
+            style={({ pressed }) => [
+              styles.uploadButton,
+              { backgroundColor: theme.primary },
+              pressed && { opacity: 0.8 },
+            ]}>
+            <SymbolView name="plus" tintColor="#fff" size={20} weight="bold" />
+          </Pressable>
+        </View>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Search"
@@ -224,6 +237,8 @@ const styles = StyleSheet.create({
     paddingTop: Spacing.two,
   },
   searchButton: { minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
+  titleRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two },
+  uploadButton: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
   // Stays put above the feed, like the web's pill bar.
   chipBar: { flexGrow: 0 },
   chips: { gap: Spacing.two, paddingHorizontal: Spacing.three, paddingVertical: Spacing.two },

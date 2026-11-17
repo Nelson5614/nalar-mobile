@@ -364,6 +364,14 @@ export type ProductAsset = { id: number | string; kind: string; original_filenam
 
 export type ShopEarnings = { credit_value_lsl: number; platform_fee_percentage: number };
 
+/** GET /api/v1/creator/upload-options: what the upload form needs up front. */
+export type UploadOptions = {
+  price: { min: number; max: number };
+  earnings: ShopEarnings;
+  spark_max_seconds: number;
+  series: { id: number; title: string; media_count?: number }[];
+};
+
 export type SellerOrder = {
   id: number;
   public_id: string | null;
