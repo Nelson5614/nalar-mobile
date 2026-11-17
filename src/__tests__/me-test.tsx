@@ -53,6 +53,7 @@ describe('the Me menu', () => {
   test.each([
     ['My Consultations', '/consultations/mine'],
     ['My Purchases', '/shop/orders'],
+    ['My Shop', '/shop/manage'],
     ['Shop', '/shop'],
     ['My Circles', '/circles'],
     ['Creator Dashboard', '/studio'],
@@ -75,6 +76,7 @@ describe('the Me menu', () => {
 
     expect(screen.queryByRole('button', { name: 'Shop' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'My Purchases' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'My Shop' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'My Circles' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Creator Dashboard' })).toBeTruthy();
   });

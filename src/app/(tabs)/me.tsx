@@ -26,7 +26,8 @@ export default function Me() {
   const tiles: Tile[] = [
     { name: 'My Consultations', icon: 'video', path: '/consultations/mine', show: true },
     { name: 'My Purchases', icon: 'bag', path: '/shop/orders', show: config.features?.shop !== false },
-    { name: 'Shop', icon: 'storefront', path: '/shop', show: config.features?.shop !== false },
+    { name: 'My Shop', icon: 'storefront', path: '/shop/manage', show: config.features?.shop !== false },
+    { name: 'Shop', icon: 'cart', path: '/shop', show: config.features?.shop !== false },
     { name: 'My Circles', icon: 'person.3', path: '/circles', show: config.features?.circles !== false },
     { name: 'Creator Dashboard', icon: 'square.grid.2x2', path: '/studio', show: true },
     { name: 'View Profile', icon: 'person.crop.circle', path: profilePath, show: true },

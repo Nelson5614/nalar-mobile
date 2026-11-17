@@ -341,6 +341,50 @@ export type ShopOrder = {
   product: { id: number; title: string; type: string; cover_image_url: string | null } | null;
 };
 
+// The seller's side of their shop (GET /api/v1/shop/manage).
+export type ManagedProduct = {
+  id: number;
+  title: string;
+  type: 'physical' | 'digital';
+  price_credits: number;
+  inventory_count: number | null;
+  is_active: boolean;
+  sales_count: number;
+  cover_image_url: string | null;
+  // What the editor needs, sent with the seller's own list.
+  short_description?: string | null;
+  description?: string | null;
+  allow_download?: boolean;
+  video_url?: string | null;
+  images?: { id: number; url: string | null }[];
+  assets?: ProductAsset[];
+};
+
+export type ProductAsset = { id: number | string; kind: string; original_filename: string | null };
+
+export type ShopEarnings = { credit_value_lsl: number; platform_fee_percentage: number };
+
+export type SellerOrder = {
+  id: number;
+  public_id: string | null;
+  quantity: number;
+  credits_spent: number;
+  status: string;
+  created_at: string | null;
+  shipped_at: string | null;
+  delivered_at: string | null;
+  funds_released_at: string | null;
+  disputed_at: string | null;
+  refund_reason: string | null;
+  refunded_at: string | null;
+  product: { id: number; title: string; type: string } | null;
+  // Email and phone are only sent for physical orders, where the seller ships.
+  buyer: { id?: number; name?: string; email?: string; phone?: string };
+  shipping_address: ShippingAddress | null;
+};
+
+export type SellerShop = { products: ManagedProduct[]; orders: SellerOrder[]; earnings?: ShopEarnings };
+
 export type CreditTransaction = {
   id: number;
   amount: number;
