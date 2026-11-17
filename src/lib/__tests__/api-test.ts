@@ -56,6 +56,18 @@ describe('createApi', () => {
     expect(init.body).toBe(JSON.stringify({ email: 'a@b.c' }));
   });
 
+  // The web's circle and session edits are PATCH requests.
+  test('patches a JSON body', async () => {
+    const { api, fetchImpl } = setup();
+    fetchImpl.mockReturnValue(respond(200, {}));
+
+    await api.patch('/api/v1/circles/11', { title: 'New' });
+
+    const init = fetchImpl.mock.calls[0][1];
+    expect(init.method).toBe('PATCH');
+    expect(init.body).toBe(JSON.stringify({ title: 'New' }));
+  });
+
   // A withdrawal carries an Idempotency-Key so a retry after a timeout is not
   // a second payout (WithdrawRequest::idempotencyKey).
   test('sends extra headers a request asks for', async () => {

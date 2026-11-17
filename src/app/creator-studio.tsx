@@ -18,7 +18,13 @@ type Section = { name: string; tab: string; icon: SymbolViewProps['name']; path?
 const SECTIONS: Section[] = [
   { name: 'Streams', tab: 'streams', icon: 'dot.radiowaves.left.and.right', about: 'Go live and see past streams' },
   { name: 'Series', tab: 'series', icon: 'rectangle.stack', about: 'Group videos into series' },
-  { name: 'Circles', tab: 'circles', icon: 'person.3', about: 'Your paid communities' },
+  {
+    name: 'Circles',
+    tab: 'circles',
+    icon: 'person.3',
+    path: '/circles/manage',
+    about: 'Live classrooms with group chat and monthly memberships',
+  },
   {
     name: 'Consultations',
     tab: 'consultations',

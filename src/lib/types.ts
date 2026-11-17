@@ -278,6 +278,16 @@ export type CircleSummary = {
   creator?: Creator | null;
 };
 
+/** A circle as its creator manages it (GET /api/v1/circles?user_id=me). */
+export type HostedCircle = CircleSummary & { max_members: number | null };
+
+/** GET /api/v1/creator/earnings: the web's shared creatorEarnings. */
+export type CreatorEarnings = {
+  credit_value_lsl: number;
+  platform_fee_percentage: number;
+  sale_fees: Record<string, number>;
+};
+
 export type CircleMembershipInfo = {
   id: number;
   status: 'active' | 'paused' | 'cancelled' | string;
