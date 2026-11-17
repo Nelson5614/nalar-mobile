@@ -24,6 +24,7 @@ export default function Me() {
   const { me, config } = launch;
   const profilePath: Href = `/creator/${me.public_id ?? me.id}`;
   const tiles: Tile[] = [
+    { name: 'Payment Methods', icon: 'creditcard', path: '/payment-methods', show: true },
     { name: 'My Consultations', icon: 'video', path: '/consultations/mine', show: true },
     { name: 'My Purchases', icon: 'bag', path: '/shop/orders', show: config.features?.shop !== false },
     { name: 'My Shop', icon: 'storefront', path: '/shop/manage', show: config.features?.shop !== false },

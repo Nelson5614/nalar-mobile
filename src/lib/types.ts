@@ -483,6 +483,28 @@ export type CreatorDashboard = {
 
 export type PayoutMethod = { id: number; name: string; type: string; default: boolean };
 
+/**
+ * GET /api/v1/payment-methods. `details` holds only what a person needs to
+ * recognise the method; payment tokens never leave the server (PAYOUT-24).
+ */
+export type PaymentMethod = {
+  id: number;
+  name: string;
+  type: 'mpesa' | 'cpay' | 'card' | string;
+  is_default: boolean;
+  has_mandate: boolean;
+  can_receive_payouts: boolean;
+  details: {
+    name?: string;
+    mpesa_number?: string;
+    payout_rail?: string;
+    wallet_number?: string;
+    destination_operator?: string;
+    last4?: string;
+    brand?: string;
+  };
+};
+
 /** GET /api/v1/kyc: the creator's own verification, never the documents. */
 export type KycStatus = {
   is_verified: boolean;

@@ -1,6 +1,5 @@
-import { router, Stack } from 'expo-router';
-import * as WebBrowser from 'expo-web-browser';
-import { useEffect, useState } from 'react';
+import { router, Stack, useFocusEffect } from 'expo-router';
+import { useCallback, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
@@ -8,7 +7,6 @@ import { Button, ErrorText, Field } from '@/components/ui';
 import { MaxContentWidth, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { ApiError } from '@/lib/api';
-import { API_URL } from '@/lib/config';
 import { api } from '@/lib/session';
 import type { CreatorDashboard, PayoutMethod } from '@/lib/types';
 
@@ -38,24 +36,33 @@ export default function Withdraw() {
   // twice. Changing the amount or method is a new request and a new key.
   const [key, setKey] = useState(newKey);
 
-  useEffect(() => {
-    let cancelled = false;
-    api
-      .get<{ data: CreatorDashboard }>('/api/v1/creator/dashboard')
-      .then(({ data }) => {
-        if (cancelled) return;
-        const methods = data.paymentMethods ?? [];
-        setDashboard(data);
-        // Whole maloti, because that is what the payout rails send.
-        setAmount(String(Math.floor(data.stats.availableBalance)));
-        setMethodId((methods.find((method) => method.default) ?? methods[0])?.id ?? null);
-      })
-      .catch((e) => !cancelled && setLoadError(messageOf(e)));
+  // Also on return, so a payout method just added is there to choose. What
+  // was already typed or chosen is kept.
+  useFocusEffect(
+    useCallback(() => {
+      let cancelled = false;
+      api
+        .get<{ data: CreatorDashboard }>('/api/v1/creator/dashboard')
+        .then(({ data }) => {
+          if (cancelled) return;
+          const methods = data.paymentMethods ?? [];
+          setDashboard(data);
+          // Whole maloti, because that is what the payout rails send.
+          setAmount((typed) => typed || String(Math.floor(data.stats.availableBalance)));
+          setMethodId(
+            (chosen) =>
+              (methods.some((method) => method.id === chosen) ? chosen : null) ??
+              (methods.find((method) => method.default) ?? methods[0])?.id ??
+              null,
+          );
+        })
+        .catch((e) => !cancelled && setLoadError(messageOf(e)));
 
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+      return () => {
+        cancelled = true;
+      };
+    }, []),
+  );
 
   async function confirm() {
     if (busy || methodId === null) return;
@@ -113,7 +120,7 @@ export default function Withdraw() {
           <Button
             label="Add a payout method"
             variant="secondary"
-            onPress={() => WebBrowser.openBrowserAsync(`${API_URL}/payment-methods/create`)}
+            onPress={() => router.push('/payment-methods/edit')}
           />
         </>
       ) : dashboard ? (

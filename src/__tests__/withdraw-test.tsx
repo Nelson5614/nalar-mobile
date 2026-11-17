@@ -6,7 +6,7 @@ import { ApiError } from '@/lib/api';
 const mockGet = jest.fn();
 const mockPost = jest.fn();
 const mockBack = jest.fn();
-const mockOpen = jest.fn();
+const mockPush = jest.fn();
 
 jest.mock('@/lib/session', () => ({
   api: {
@@ -16,11 +16,10 @@ jest.mock('@/lib/session', () => ({
 }));
 
 jest.mock('expo-router', () => ({
-  router: { back: (...args: unknown[]) => mockBack(...args) },
+  router: { back: (...args: unknown[]) => mockBack(...args), push: (...args: unknown[]) => mockPush(...args) },
   Stack: { Screen: () => null },
+  useFocusEffect: (effect: () => void) => jest.requireActual('react').useEffect(effect, [effect]),
 }));
-
-jest.mock('expo-web-browser', () => ({ openBrowserAsync: (...args: unknown[]) => mockOpen(...args) }));
 
 const dashboard = (extra: object = {}) => ({
   data: {
@@ -101,7 +100,7 @@ describe('Withdraw', () => {
     ).toBeTruthy();
   });
 
-  test('with no payout method it says so and opens the web to add one', async () => {
+  test('with no payout method it says so and opens the form to add one', async () => {
     mockGet.mockResolvedValue(dashboard({ paymentMethods: [] }));
     await render(<Withdraw />);
 
@@ -109,6 +108,6 @@ describe('Withdraw', () => {
     expect(screen.queryByRole('button', { name: 'Confirm withdrawal' })).toBeNull();
 
     await fireEvent.press(screen.getByRole('button', { name: 'Add a payout method' }));
-    expect(mockOpen).toHaveBeenCalledWith('http://nalar.test/payment-methods/create');
+    expect(mockPush).toHaveBeenCalledWith('/payment-methods/edit');
   });
 });

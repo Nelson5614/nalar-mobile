@@ -54,6 +54,7 @@ describe('the Me menu', () => {
   });
 
   test.each([
+    ['Payment Methods', '/payment-methods'],
     ['My Consultations', '/consultations/mine'],
     ['My Purchases', '/shop/orders'],
     ['My Shop', '/shop/manage'],
