@@ -1,10 +1,14 @@
-import { pickImages, pickProductFile, pickVideo } from '@/lib/shop-media';
+import { pickImages, pickProductFile, pickVideo, snapPhoto } from '@/lib/shop-media';
 
 const mockLaunchLibrary = jest.fn();
+const mockLaunchCamera = jest.fn();
+const mockCameraPermission = jest.fn();
 const mockGetDocument = jest.fn();
 
 jest.mock('expo-image-picker', () => ({
   launchImageLibraryAsync: (...args: unknown[]) => mockLaunchLibrary(...args),
+  launchCameraAsync: (...args: unknown[]) => mockLaunchCamera(...args),
+  requestCameraPermissionsAsync: () => mockCameraPermission(),
   UIImagePickerPreferredAssetRepresentationMode: { Compatible: 'compatible' },
 }));
 
@@ -140,5 +144,29 @@ describe('shop pickers', () => {
       files: [{ uri: 'file:///w.mp3', name: 'Lesson one.mp3', type: 'audio/mpeg', size: 2 * MB }],
     });
     expect(mockGetDocument).toHaveBeenCalledWith(expect.objectContaining({ type: 'audio/*' }));
+  });
+});
+
+// Verification photos are identity documents: a camera shot is shrunk and
+// saved again like a picked photo, so its location never leaves the phone.
+describe('taking a photo', () => {
+  test('a camera photo is saved again as a JPEG', async () => {
+    mockCameraPermission.mockResolvedValue({ granted: true });
+    mockLaunchCamera.mockResolvedValue({
+      canceled: false,
+      assets: [{ uri: 'file:///camera.heic', fileName: 'IMG_1.heic', width: 4032, height: 3024 }],
+    });
+
+    await expect(snapPhoto()).resolves.toEqual({
+      files: [{ uri: 'file:///cache/shrunk.jpg', name: 'IMG_1.jpg', type: 'image/jpeg', size: 900 * 1024 }],
+    });
+    expect(mockSave).toHaveBeenCalledWith({ format: 'jpeg', compress: 0.8 });
+  });
+
+  test('without camera access it says where to allow it', async () => {
+    mockCameraPermission.mockResolvedValue({ granted: false });
+
+    await expect(snapPhoto()).resolves.toEqual({ error: 'Allow camera access in Settings to take a photo.' });
+    expect(mockLaunchCamera).not.toHaveBeenCalled();
   });
 });

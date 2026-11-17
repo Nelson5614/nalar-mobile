@@ -18,6 +18,7 @@ export type Me = {
   profile_photo_url?: string | null;
   badges?: { slug: string; name: string; icon_path?: string | null }[];
   roles?: string[];
+  is_verified?: boolean;
   [key: string]: unknown;
 };
 
@@ -475,5 +476,16 @@ export type CreatorDashboard = {
     is_premium?: boolean;
   }[];
   payouts: { id: number; amount: number; status: string; processed_at: string | null }[];
+  /** Only methods that can receive a payout. */
+  paymentMethods?: PayoutMethod[];
   isVerified?: boolean;
+};
+
+export type PayoutMethod = { id: number; name: string; type: string; default: boolean };
+
+/** GET /api/v1/kyc: the creator's own verification, never the documents. */
+export type KycStatus = {
+  is_verified: boolean;
+  document_types: string[];
+  submission: { status: 'pending' | 'approved' | 'rejected'; rejection_reason: string | null } | null;
 };

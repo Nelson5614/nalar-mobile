@@ -29,6 +29,8 @@ export default function Me() {
     { name: 'My Shop', icon: 'storefront', path: '/shop/manage', show: config.features?.shop !== false },
     { name: 'Shop', icon: 'cart', path: '/shop', show: config.features?.shop !== false },
     { name: 'My Circles', icon: 'person.3', path: '/circles', show: config.features?.circles !== false },
+    // As on the web, offered until the Verified badge is earned.
+    { name: 'Get Verified', icon: 'checkmark.seal', path: '/verification', show: !me.is_verified },
     { name: 'Creator Dashboard', icon: 'square.grid.2x2', path: '/studio', show: true },
     { name: 'View Profile', icon: 'person.crop.circle', path: profilePath, show: true },
     { name: 'Badges', icon: 'rosette', path: '/badges', show: true },

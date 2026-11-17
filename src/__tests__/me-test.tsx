@@ -6,6 +6,7 @@ const mockPush = jest.fn();
 const mockReplace = jest.fn();
 const mockSignOut = jest.fn();
 let mockFeatures: Record<string, boolean> = {};
+let mockVerified = true;
 
 jest.mock('@/lib/session', () => ({
   useSession: () => ({
@@ -18,6 +19,7 @@ jest.mock('@/lib/session', () => ({
         name: 'Sarah Creator',
         profile_photo_url: null,
         badges: [{ slug: 'verified', name: 'Verified' }],
+        is_verified: mockVerified,
       },
     },
     signOut: (...args: unknown[]) => mockSignOut(...args),
@@ -35,6 +37,7 @@ jest.mock('expo-router', () => ({
 beforeEach(() => {
   jest.clearAllMocks();
   mockFeatures = {};
+  mockVerified = true;
 });
 
 // The web's account menu, which on a phone is a grid of tiles under the
@@ -79,6 +82,21 @@ describe('the Me menu', () => {
     expect(screen.queryByRole('button', { name: 'My Shop' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'My Circles' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Creator Dashboard' })).toBeTruthy();
+  });
+
+  // The web shows Get Verified in the menu until the Verified badge is earned.
+  test('Get Verified is there until I am verified', async () => {
+    mockVerified = false;
+    await render(<Me />);
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Get Verified' }));
+    expect(mockPush).toHaveBeenCalledWith('/verification');
+  });
+
+  test('a verified person has no Get Verified tile', async () => {
+    await render(<Me />);
+
+    expect(screen.queryByRole('button', { name: 'Get Verified' })).toBeNull();
   });
 
   test('logs out from the bottom of the menu', async () => {

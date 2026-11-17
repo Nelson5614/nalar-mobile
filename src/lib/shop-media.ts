@@ -59,6 +59,30 @@ export async function pickImages(multiple: boolean): Promise<ShopPick> {
   return { files };
 }
 
+/** A camera photo, prepared the same way as a picked one. */
+export async function snapPhoto(): Promise<ShopPick> {
+  const permission = await ImagePicker.requestCameraPermissionsAsync();
+  if (!permission.granted) return { error: 'Allow camera access in Settings to take a photo.' };
+
+  let result: ImagePicker.ImagePickerResult;
+  try {
+    result = await ImagePicker.launchCameraAsync({ mediaTypes: ['images'] });
+  } catch {
+    return { error: 'The camera isn’t available on this device.' };
+  }
+  if (result.canceled) return null;
+
+  let file: Picked;
+  try {
+    file = await prepare(result.assets[0], 0);
+  } catch {
+    return { error: 'We couldn’t prepare that photo. Please try another one.' };
+  }
+  if (file.size && file.size > IMAGE_MAX) return { error: 'Each image must be 4 MB or smaller.' };
+
+  return { files: [file] };
+}
+
 export async function pickVideo(): Promise<ShopPick> {
   const result = await ImagePicker.launchImageLibraryAsync({
     mediaTypes: ['videos'],

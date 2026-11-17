@@ -27,10 +27,13 @@ type Options = {
 
 export type Api = ReturnType<typeof createApi>;
 
+// Extra request headers, such as a withdrawal's Idempotency-Key.
+type Headers = Record<string, string>;
+
 export function createApi({ baseUrl, getToken, onUnauthorized, fetchImpl = fetch }: Options) {
-  async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+  async function request<T>(method: string, path: string, body?: unknown, extra: Headers = {}): Promise<T> {
     const token = await getToken();
-    const headers: Record<string, string> = { Accept: 'application/json' };
+    const headers: Record<string, string> = { ...extra, Accept: 'application/json' };
     if (token) headers.Authorization = `Bearer ${token}`;
     // A FormData body sets its own multipart boundary header.
     const isForm = body instanceof FormData;
@@ -69,7 +72,7 @@ export function createApi({ baseUrl, getToken, onUnauthorized, fetchImpl = fetch
 
   return {
     get: <T = any>(path: string) => request<T>('GET', path),
-    post: <T = any>(path: string, body?: unknown) => request<T>('POST', path, body),
+    post: <T = any>(path: string, body?: unknown, headers?: Headers) => request<T>('POST', path, body, headers),
     put: <T = any>(path: string, body?: unknown) => request<T>('PUT', path, body),
     delete: <T = any>(path: string, body?: unknown) => request<T>('DELETE', path, body),
   };

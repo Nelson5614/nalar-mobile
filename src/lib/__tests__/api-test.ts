@@ -56,6 +56,19 @@ describe('createApi', () => {
     expect(init.body).toBe(JSON.stringify({ email: 'a@b.c' }));
   });
 
+  // A withdrawal carries an Idempotency-Key so a retry after a timeout is not
+  // a second payout (WithdrawRequest::idempotencyKey).
+  test('sends extra headers a request asks for', async () => {
+    const { api, fetchImpl } = setup();
+    fetchImpl.mockReturnValue(respond(200, {}));
+
+    await api.post('/api/v1/creator/withdraw', { amount: 100 }, { 'Idempotency-Key': 'key-1' });
+
+    const init = fetchImpl.mock.calls[0][1];
+    expect(init.headers['Idempotency-Key']).toBe('key-1');
+    expect(init.headers.Authorization).toBe('Bearer tok-1');
+  });
+
   test('a validation error keeps the first message for each field', async () => {
     const { api, fetchImpl } = setup(null);
     fetchImpl.mockReturnValue(

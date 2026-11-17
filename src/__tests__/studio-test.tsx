@@ -15,6 +15,7 @@ jest.mock('expo-router', () => ({
   Redirect: () => null,
   router: { push: (...args: unknown[]) => mockPush(...args) },
   Stack: { Screen: () => null },
+  useFocusEffect: (effect: () => void) => jest.requireActual('react').useEffect(effect, [effect]),
 }));
 
 const dashboard = (extra: object = {}) => ({
@@ -122,5 +123,36 @@ describe('the Studio tab', () => {
     await render(<Studio />);
 
     expect(await screen.findByText('Something went wrong on our side. Please try again shortly.')).toBeTruthy();
+  });
+});
+
+// The web dashboard's Withdraw button and its verification notice.
+describe('withdrawing from the Studio tab', () => {
+  test('a verified creator over the minimum opens Withdraw', async () => {
+    mockGet.mockResolvedValue({ data: dashboard() });
+    await render(<Studio />);
+
+    await fireEvent.press(await screen.findByRole('button', { name: 'Withdraw' }));
+
+    expect(mockPush).toHaveBeenCalledWith('/withdraw');
+  });
+
+  test('below the minimum payout the button waits', async () => {
+    mockGet.mockResolvedValue({ data: dashboard({ stats: { ...dashboard().stats, availableBalance: 60 } }) });
+    await render(<Studio />);
+
+    const button = await screen.findByRole('button', { name: 'Withdraw' });
+    expect(button.props.accessibilityState.disabled).toBe(true);
+  });
+
+  test('an unverified creator is told to verify first and can go straight there', async () => {
+    mockGet.mockResolvedValue({ data: dashboard({ isVerified: false }) });
+    await render(<Studio />);
+
+    expect(await screen.findByText('Complete account verification before withdrawing your earnings.')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Verification required' }).props.accessibilityState.disabled).toBe(true);
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Get verified' }));
+    expect(mockPush).toHaveBeenCalledWith('/verification');
   });
 });

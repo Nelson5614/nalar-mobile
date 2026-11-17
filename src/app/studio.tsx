@@ -1,11 +1,11 @@
 import { Image } from 'expo-image';
-import { Redirect, router, Stack } from 'expo-router';
+import { Redirect, router, Stack, useFocusEffect } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
-import { ErrorText } from '@/components/ui';
+import { Button, ErrorText } from '@/components/ui';
 import { MaxContentWidth, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { ApiError } from '@/lib/api';
@@ -46,16 +46,19 @@ export default function Studio() {
     setError('');
   }, []);
 
-  useEffect(() => {
-    let cancelled = false;
-    fetchDashboard()
-      .then((response) => !cancelled && apply(response))
-      .catch((e) => !cancelled && setError(messageOf(e)));
+  // On every return, so a withdrawal just made shows in the balance and list.
+  useFocusEffect(
+    useCallback(() => {
+      let cancelled = false;
+      fetchDashboard()
+        .then((response) => !cancelled && apply(response))
+        .catch((e) => !cancelled && setError(messageOf(e)));
 
-    return () => {
-      cancelled = true;
-    };
-  }, [apply]);
+      return () => {
+        cancelled = true;
+      };
+    }, [apply]),
+  );
 
   if (launch?.route !== 'home') return <Redirect href="/" />;
 
@@ -111,6 +114,27 @@ function Dashboard({ data }: { data: CreatorDashboard }) {
         {stats.heldBalance > 0 ? (
           <ThemedText type="small">{`${lsl(stats.heldBalance)} still held until your shop orders are confirmed.`}</ThemedText>
         ) : null}
+        {data.isVerified === false ? (
+          <View style={styles.notice}>
+            <ThemedText type="small" style={styles.noticeText}>
+              Complete account verification before withdrawing your earnings.
+            </ThemedText>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Get verified"
+              hitSlop={8}
+              onPress={() => router.push('/verification')}>
+              <ThemedText type="smallBold" style={{ color: theme.primary }}>
+                Get verified
+              </ThemedText>
+            </Pressable>
+          </View>
+        ) : null}
+        <Button
+          label={data.isVerified === false ? 'Verification required' : 'Withdraw'}
+          disabled={data.isVerified === false || stats.availableBalance < stats.payoutThreshold}
+          onPress={() => router.push('/withdraw')}
+        />
       </View>
 
       <Section title="Needs your attention">
@@ -292,6 +316,16 @@ const styles = StyleSheet.create({
   },
   flex: { flex: 1 },
   card: { borderRadius: 16, padding: Spacing.three, gap: Spacing.one },
+  notice: {
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: '#FDE68A',
+    backgroundColor: '#FFFBEB',
+    padding: Spacing.two,
+    gap: Spacing.one,
+    marginVertical: Spacing.one,
+  },
+  noticeText: { color: '#78350F' },
   section: { gap: Spacing.two },
   task: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two },
   row: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two, borderTopWidth: 1, paddingTop: Spacing.two },
