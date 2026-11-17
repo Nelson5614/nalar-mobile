@@ -38,7 +38,13 @@ const SECTIONS: Section[] = [
     path: '/consultations/manage',
     about: 'Services, address and weekly hours',
   },
-  { name: 'Subscription', tab: 'subscription', icon: 'star.circle', about: 'Your channel subscription' },
+  {
+    name: 'Subscription',
+    tab: 'subscription',
+    icon: 'star.circle',
+    path: '/channel-subscription',
+    about: 'A monthly price that unlocks all your premium content',
+  },
   { name: 'Engagement', tab: 'engagement', icon: 'bubble.left.and.bubble.right', about: 'Polls and suggestions' },
 ];
 
