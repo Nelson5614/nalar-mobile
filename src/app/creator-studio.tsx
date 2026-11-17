@@ -17,7 +17,13 @@ type Section = { name: string; tab: string; icon: SymbolViewProps['name']; path?
 // do, so nothing a creator manages is out of reach from the phone.
 const SECTIONS: Section[] = [
   { name: 'Streams', tab: 'streams', icon: 'dot.radiowaves.left.and.right', about: 'Go live and see past streams' },
-  { name: 'Series', tab: 'series', icon: 'rectangle.stack', about: 'Group videos into series' },
+  {
+    name: 'Series',
+    tab: 'series',
+    icon: 'rectangle.stack',
+    path: '/series/manage',
+    about: 'Group videos into series',
+  },
   {
     name: 'Circles',
     tab: 'circles',

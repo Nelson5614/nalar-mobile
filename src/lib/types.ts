@@ -281,6 +281,18 @@ export type CircleSummary = {
 /** A circle as its creator manages it (GET /api/v1/circles?user_id=me). */
 export type HostedCircle = CircleSummary & { max_members: number | null };
 
+/** A series as its creator manages it (GET /api/v1/series and /series/{id}). */
+export type HostedSeries = {
+  id: number;
+  title: string;
+  description: string | null;
+  is_premium: boolean;
+  bundle_price_credits: number | null;
+  cover_url: string | null;
+  media_count?: number;
+  media?: { id: number; title: string | null }[];
+};
+
 /** GET /api/v1/creator/earnings: the web's shared creatorEarnings. */
 export type CreatorEarnings = {
   credit_value_lsl: number;
