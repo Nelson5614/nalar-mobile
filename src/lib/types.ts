@@ -505,6 +505,41 @@ export type PaymentMethod = {
   };
 };
 
+/** A service on the creator's own consultation menu (GET /api/v1/consultations/services). */
+export type ConsultationService = {
+  id: number;
+  public_id: string;
+  title: string;
+  description: string | null;
+  mode: 'online' | 'in_person';
+  duration_minutes: number;
+  price_credits: number;
+};
+
+export type ConsultationMenu = {
+  services: ConsultationService[];
+  limits: {
+    price_min: number;
+    price_max: number;
+    duration_min: number;
+    duration_max: number;
+    duration_step: number;
+    max_services: number;
+    in_person_enabled: boolean;
+  };
+  earnings: ShopEarnings;
+};
+
+export type ConsultationVenue = { area_label: string; address: string; directions: string | null };
+
+export type AvailabilityBlock = {
+  id: number;
+  day_of_week: number;
+  start_time: string;
+  end_time: string;
+  timezone: string;
+};
+
 /** GET /api/v1/kyc: the creator's own verification, never the documents. */
 export type KycStatus = {
   is_verified: boolean;

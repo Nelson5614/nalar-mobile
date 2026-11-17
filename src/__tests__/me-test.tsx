@@ -61,6 +61,7 @@ describe('the Me menu', () => {
     ['Shop', '/shop'],
     ['My Circles', '/circles'],
     ['Creator Dashboard', '/studio'],
+    ['Creator Studio', '/creator-studio'],
     ['View Profile', '/creator/sarah1'],
     ['Badges', '/badges'],
     ['Support', '/support'],

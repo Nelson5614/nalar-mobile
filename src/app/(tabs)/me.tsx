@@ -33,6 +33,7 @@ export default function Me() {
     // As on the web, offered until the Verified badge is earned.
     { name: 'Get Verified', icon: 'checkmark.seal', path: '/verification', show: !me.is_verified },
     { name: 'Creator Dashboard', icon: 'square.grid.2x2', path: '/studio', show: true },
+    { name: 'Creator Studio', icon: 'slider.horizontal.3', path: '/creator-studio', show: true },
     { name: 'View Profile', icon: 'person.crop.circle', path: profilePath, show: true },
     { name: 'Badges', icon: 'rosette', path: '/badges', show: true },
     { name: 'Support', icon: 'lifepreserver', path: '/support', show: true },

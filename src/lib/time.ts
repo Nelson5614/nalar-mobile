@@ -24,6 +24,16 @@ export function timeAgo(iso: string | null | undefined, now = Date.now()): strin
 export const shortDate = (iso?: string | null) =>
   iso ? new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : null;
 
+/** "45 min", "1 h", "1 h 30 min": the web Studio's formatDuration. */
+export function serviceLength(minutes: number): string {
+  const total = Number(minutes) || 0;
+  const hours = Math.floor(total / 60);
+  const rest = total % 60;
+  if (!hours) return `${rest} min`;
+
+  return rest ? `${hours} h ${rest} min` : `${hours} h`;
+}
+
 /** "1.2K", "15K", "2.5M" for like and view counts. */
 export function compactCount(count: number): string {
   const scaled = (value: number, suffix: string) => `${Number(value.toFixed(value < 10 ? 1 : 0))}${suffix}`;
