@@ -5,10 +5,14 @@ import TabsLayout from '@/app/(tabs)/_layout';
 let mockUnread = 0;
 const mockScreens: Record<string, { tabBarBadge?: string | number }> = {};
 
+let mockFeatures: Record<string, boolean> = {};
+const mockUsePush = jest.fn();
+
 jest.mock('@/lib/unread', () => ({ useUnreadCount: () => mockUnread }));
+jest.mock('@/lib/push', () => ({ usePushNotifications: (enabled: boolean) => mockUsePush(enabled) }));
 
 jest.mock('@/lib/session', () => ({
-  useSession: () => ({ launch: { route: 'home', config: { features: {} } } }),
+  useSession: () => ({ launch: { route: 'home', config: { features: mockFeatures } } }),
 }));
 
 jest.mock('expo-router', () => {
@@ -33,6 +37,21 @@ describe('the tab bar', () => {
     await render(<TabsLayout />);
 
     expect(mockScreens.studio).toBeUndefined();
+  });
+
+  // MOBILE-03: push is set up once someone is signed in, unless the admin switch is off.
+  test('turns on push for a signed-in person', async () => {
+    mockFeatures = { push_notifications: true };
+    await render(<TabsLayout />);
+
+    expect(mockUsePush).toHaveBeenLastCalledWith(true);
+  });
+
+  test('leaves push off when the admin has turned it off', async () => {
+    mockFeatures = { push_notifications: false };
+    await render(<TabsLayout />);
+
+    expect(mockUsePush).toHaveBeenLastCalledWith(false);
   });
 
   test.each([

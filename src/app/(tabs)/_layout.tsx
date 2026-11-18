@@ -3,6 +3,7 @@ import { SymbolView, type SymbolViewProps } from 'expo-symbols';
 import type { ColorValue } from 'react-native';
 
 import { useTheme } from '@/hooks/use-theme';
+import { usePushNotifications } from '@/lib/push';
 import { useSession } from '@/lib/session';
 import { useUnreadCount } from '@/lib/unread';
 
@@ -15,6 +16,7 @@ export default function TabsLayout() {
   const theme = useTheme();
   // Notifications plus messages, both of which live behind the Inbox tab.
   const unread = useUnreadCount();
+  usePushNotifications(launch?.route === 'home' && launch.config.features?.push_notifications !== false);
 
   // The tabs are the signed-in app. Anyone else goes back through the launch gate.
   if (launch?.route !== 'home') return <Redirect href="/" />;

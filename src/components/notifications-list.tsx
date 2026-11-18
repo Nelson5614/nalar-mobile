@@ -1,5 +1,5 @@
 import { Image } from 'expo-image';
-import { router, type Href } from 'expo-router';
+import { router } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, FlatList, Pressable, RefreshControl, StyleSheet, View } from 'react-native';
@@ -9,6 +9,7 @@ import { ErrorText } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { ApiError } from '@/lib/api';
+import { routeFor } from '@/lib/notification-route';
 import { api } from '@/lib/session';
 import { timeAgo } from '@/lib/time';
 import type { AppNotification, NotificationFeed } from '@/lib/types';
@@ -17,33 +18,6 @@ import { refreshUnread } from '@/lib/unread';
 const fetchFeed = (page = 1) =>
   api.get<NotificationFeed>(page > 1 ? `/api/v1/notifications?page=${page}` : '/api/v1/notifications');
 const messageOf = (e: unknown) => (e instanceof ApiError ? e.message : 'Something went wrong. Please try again.');
-
-/**
- * The server names the screen (NotificationFeedService::target). A screen this
- * version of the app does not know opens nothing, so an older install never
- * lands somewhere wrong.
- */
-function routeFor(target: AppNotification['target']): Href | null {
-  if (!target) return null;
-  const id = target.id ?? '';
-
-  switch (target.screen) {
-    case 'watch':
-      return { pathname: '/watch/[id]', params: { id } };
-    case 'conversation':
-      return { pathname: '/conversation/[id]', params: { id } };
-    case 'circle':
-      return { pathname: '/circle/[id]', params: { id } };
-    case 'creator':
-      return { pathname: '/creator/[id]', params: { id } };
-    case 'consultations':
-      return '/consultations/mine';
-    case 'library':
-      return '/library';
-    default:
-      return null;
-  }
-}
 
 export default function NotificationsList() {
   const [items, setItems] = useState<AppNotification[]>([]);

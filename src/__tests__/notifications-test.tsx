@@ -104,6 +104,11 @@ describe('<NotificationsList />', () => {
     ],
     [{ screen: 'consultations', id: null }, '/consultations/mine'],
     [{ screen: 'library', id: null }, '/library'],
+    [{ screen: 'dashboard', id: null }, '/studio'],
+    [{ screen: 'verification', id: null }, '/verification'],
+    [{ screen: 'shop_manage', id: null }, '/shop/manage'],
+    [{ screen: 'engagement', id: null }, '/engagement'],
+    [{ screen: 'badges', id: null }, '/badges'],
   ])('a notification for %j opens that screen', async (target, route) => {
     mockGet.mockResolvedValue(feed([note('a', 'Open me', { target })]));
     await render(<NotificationsList />);
