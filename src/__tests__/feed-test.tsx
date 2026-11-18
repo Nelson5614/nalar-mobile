@@ -89,7 +89,16 @@ describe('<Home /> feed', () => {
     expect(mockPush).toHaveBeenCalledWith('/search');
   });
 
-  // The web's phone header has the same round Upload button for anyone signed in.
+  // Like the web header: the Nalar logo on the left, the actions as icons on the right.
+  test('the header shows the Nalar logo with Upload and Search as icons', async () => {
+    mockGet.mockResolvedValue(page([video(1)]));
+    await render(<Home />);
+
+    expect(await screen.findByRole('image', { name: 'Nalar' })).toBeTruthy();
+    expect(screen.queryByText('Home')).toBeNull();
+  });
+
+  // The web's phone header has an Upload button for anyone signed in.
   test('the upload button opens the upload form', async () => {
     mockGet.mockResolvedValue(page([video(1)]));
     await render(<Home />);

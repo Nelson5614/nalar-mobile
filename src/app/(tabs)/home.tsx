@@ -1,8 +1,17 @@
 import { Image } from 'expo-image';
 import { router } from 'expo-router';
-import { SymbolView } from 'expo-symbols';
+import { SymbolView, type SFSymbol } from 'expo-symbols';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, FlatList, Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
+import {
+  ActivityIndicator,
+  FlatList,
+  Pressable,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  useColorScheme,
+  View,
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ThemedText } from '@/components/themed-text';
@@ -14,6 +23,10 @@ import { ApiError } from '@/lib/api';
 import { api } from '@/lib/session';
 import { compactCount, timeAgo } from '@/lib/time';
 import type { FeedItem, FeedPage } from '@/lib/types';
+
+// The web header's wordmark, and a copy with the word in white for dark mode.
+const LOGO = require('@/../assets/images/nalar-logo.png');
+const LOGO_DARK = require('@/../assets/images/nalar-logo-dark.png');
 
 const ALL = 'All';
 const CATEGORIES = [ALL, ...CONTENT_CATEGORIES];
@@ -29,6 +42,7 @@ const messageOf = (e: unknown) => (e instanceof ApiError ? e.message : 'Somethin
 
 export default function Home() {
   const theme = useTheme();
+  const scheme = useColorScheme();
   const [category, setCategory] = useState(ALL);
   const [items, setItems] = useState<FeedItem[]>([]);
   const [page, setPage] = useState(1);
@@ -102,30 +116,20 @@ export default function Home() {
 
   return (
     <SafeAreaView edges={['top']} style={[styles.fill, { backgroundColor: theme.background }]}>
+      {/* The web header's layout: the wordmark on the left, the actions as plain icons on the right. */}
       <View style={styles.header}>
-        <View style={styles.titleRow}>
-          <ThemedText type="subtitle">Home</ThemedText>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Upload"
-            onPress={() => router.push('/upload')}
-            hitSlop={8}
-            style={({ pressed }) => [
-              styles.uploadButton,
-              { backgroundColor: theme.primary },
-              pressed && { opacity: 0.8 },
-            ]}>
-            <SymbolView name="plus" tintColor="#fff" size={20} weight="bold" />
-          </Pressable>
+        <Image
+          source={scheme === 'dark' ? LOGO_DARK : LOGO}
+          style={styles.logo}
+          contentFit="contain"
+          accessible
+          accessibilityRole="image"
+          accessibilityLabel="Nalar"
+        />
+        <View style={styles.actions}>
+          <HeaderIcon label="Upload" symbol="plus.square" onPress={() => router.push('/upload')} />
+          <HeaderIcon label="Search" symbol="magnifyingglass" onPress={() => router.push('/search')} />
         </View>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Search"
-          onPress={() => router.push('/search')}
-          hitSlop={8}
-          style={({ pressed }) => [styles.searchButton, pressed && { opacity: 0.6 }]}>
-          <SymbolView name="magnifyingglass" tintColor={theme.text} size={24} />
-        </Pressable>
       </View>
       <ScrollView
         horizontal
@@ -185,6 +189,20 @@ export default function Home() {
   );
 }
 
+function HeaderIcon({ label, symbol, onPress }: { label: string; symbol: SFSymbol; onPress: () => void }) {
+  const theme = useTheme();
+
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      onPress={onPress}
+      style={({ pressed }) => [styles.iconButton, pressed && { backgroundColor: theme.backgroundElement }]}>
+      <SymbolView name={symbol} tintColor={theme.text} size={22} />
+    </Pressable>
+  );
+}
+
 function FeedCard({ item }: { item: FeedItem }) {
   const theme = useTheme();
   const title = item.title ?? 'Untitled video';
@@ -230,15 +248,17 @@ const styles = StyleSheet.create({
   fill: { flex: 1 },
   content: { padding: Spacing.three, gap: Spacing.four },
   header: {
+    height: 52,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: Spacing.three,
-    paddingTop: Spacing.two,
+    paddingLeft: Spacing.three,
+    paddingRight: Spacing.two,
   },
-  searchButton: { minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
-  titleRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two },
-  uploadButton: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
+  // The wordmark is 817 by 174.
+  logo: { height: 24, width: 24 * (817 / 174) },
+  actions: { flexDirection: 'row', alignItems: 'center' },
+  iconButton: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
   // Stays put above the feed, like the web's pill bar.
   chipBar: { flexGrow: 0 },
   chips: { gap: Spacing.two, paddingHorizontal: Spacing.three, paddingVertical: Spacing.two },

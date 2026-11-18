@@ -71,7 +71,7 @@ describe('the Studio tab', () => {
     expect(screen.getByText('LSL140.00')).toBeTruthy();
     expect(screen.getByText('320')).toBeTruthy();
     expect(screen.getByText('15,400')).toBeTruthy();
-    expect(screen.getByText('Views in the last 30 days')).toBeTruthy();
+    expect(screen.getByText('Views, last 30 days')).toBeTruthy();
     expect(mockGet).toHaveBeenCalledWith('/api/v1/creator/dashboard');
   });
 

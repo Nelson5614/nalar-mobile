@@ -105,9 +105,7 @@ function Dashboard({ data }: { data: CreatorDashboard }) {
         <ThemedText type="small" themeColor="textSecondary">
           Available to withdraw
         </ThemedText>
-        <ThemedText type="title" style={{ color: theme.primary }}>
-          {lsl(stats.availableBalance)}
-        </ThemedText>
+        <ThemedText style={[styles.balance, { color: theme.primary }]}>{lsl(stats.availableBalance)}</ThemedText>
         <ThemedText
           type="small"
           themeColor="textSecondary">{`Minimum payout ${lsl(stats.payoutThreshold)}`}</ThemedText>
@@ -139,12 +137,16 @@ function Dashboard({ data }: { data: CreatorDashboard }) {
 
       <Section title="Needs your attention">
         {tasks.length === 0 ? (
-          <ThemedText themeColor="textSecondary">Nothing needs you right now.</ThemedText>
+          <ThemedText type="small" themeColor="textSecondary">
+            Nothing needs you right now.
+          </ThemedText>
         ) : (
           tasks.map((task) => (
             <View key={task} style={styles.task}>
               <SymbolView name="exclamationmark.circle.fill" tintColor="#D97706" size={18} />
-              <ThemedText style={styles.flex}>{task}</ThemedText>
+              <ThemedText type="small" style={styles.flex}>
+                {task}
+              </ThemedText>
             </View>
           ))
         )}
@@ -169,13 +171,13 @@ function Dashboard({ data }: { data: CreatorDashboard }) {
         <Stat label="Paying subscribers" value={count(stats.payingSubscribers)} />
         <Stat label="Circle members" value={count(stats.circleMembers)} />
         <Stat label="Total views" value={count(stats.totalViews)} />
-        <Stat label={`Views in the last ${stats.recentWindowDays} days`} value={count(stats.recentViews)} />
+        <Stat label={`Views, last ${stats.recentWindowDays} days`} value={count(stats.recentViews)} />
         <Stat label="Watch time" value={`${stats.watchTimeHours} hours`} />
       </View>
 
       <Section title="Where your earnings come from">
         {data.earningsBySource.length === 0 ? (
-          <ThemedText themeColor="textSecondary">
+          <ThemedText type="small" themeColor="textSecondary">
             Your earnings will show here once fans start paying for your work.
           </ThemedText>
         ) : (
@@ -256,7 +258,7 @@ function Dashboard({ data }: { data: CreatorDashboard }) {
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <View style={styles.section}>
-      <ThemedText type="smallBold">{title}</ThemedText>
+      <ThemedText style={styles.sectionTitle}>{title}</ThemedText>
       {children}
     </View>
   );
@@ -267,11 +269,11 @@ function Stat({ label, value }: { label: string; value: string }) {
 
   return (
     <View style={[styles.stat, { borderColor: theme.backgroundElement }]}>
-      <ThemedText type="subtitle" numberOfLines={1} adjustsFontSizeToFit>
-        {value}
-      </ThemedText>
-      <ThemedText type="small" themeColor="textSecondary">
+      <ThemedText type="small" themeColor="textSecondary" numberOfLines={1}>
         {label}
+      </ThemedText>
+      <ThemedText style={styles.statValue} numberOfLines={1} adjustsFontSizeToFit>
+        {value}
       </ThemedText>
     </View>
   );
@@ -315,7 +317,10 @@ const styles = StyleSheet.create({
     alignSelf: 'center',
   },
   flex: { flex: 1 },
-  card: { borderRadius: 16, padding: Spacing.three, gap: Spacing.one },
+  card: { borderRadius: 14, padding: Spacing.three, gap: Spacing.one },
+  balance: { fontSize: 28, lineHeight: 34, fontWeight: 700 },
+  sectionTitle: { fontSize: 16, lineHeight: 22, fontWeight: 700 },
+  statValue: { fontSize: 20, lineHeight: 26, fontWeight: 700 },
   notice: {
     borderRadius: 10,
     borderWidth: 1,
@@ -330,7 +335,7 @@ const styles = StyleSheet.create({
   task: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two },
   row: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two, borderTopWidth: 1, paddingTop: Spacing.two },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two },
-  stat: { width: '48.5%', borderWidth: 1, borderRadius: 12, padding: Spacing.three, gap: Spacing.half },
+  stat: { width: '48.5%', borderWidth: 1, borderRadius: 12, paddingVertical: 12, paddingHorizontal: 14, gap: 2 },
   source: { gap: Spacing.one },
   sourceText: { flexDirection: 'row', justifyContent: 'space-between', gap: Spacing.two },
   track: { height: 8, borderRadius: 4, overflow: 'hidden' },
