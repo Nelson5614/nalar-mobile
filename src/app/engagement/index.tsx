@@ -10,7 +10,7 @@ import { ApiError } from '@/lib/api';
 import { api } from '@/lib/session';
 import { shortDate, timeLeft } from '@/lib/time';
 
-type Option = { id: number; option_text: string; votes?: unknown[]; votes_count?: number };
+type Option = { id: number; option_text: string; votes_count?: number };
 type Poll = { id: number; question: string; expires_at: string | null; options: Option[] };
 type Suggestion = {
   id: number;
@@ -21,12 +21,16 @@ type Suggestion = {
   downvotes_count: number;
   user_vote: 'upvote' | 'downvote' | null;
 };
-type Page = { data: Poll[]; current_page: number; last_page: number };
+type Page<T> = { data: T[]; current_page: number; last_page: number };
 
 const messageOf = (e: unknown) => (e instanceof ApiError ? e.message : 'Something went wrong. Please try again.');
-// The web sends each vote today; a count is read too, so a later count-only reply still works.
-const countOf = (option: Option) => option.votes_count ?? option.votes?.length ?? 0;
-const votes = (count: number) => `${count} ${count === 1 ? 'vote' : 'votes'}`;
+const countOf = (option: Option) => option.votes_count ?? 0;
+const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`;
+const votes = (count: number) => plural(count, 'vote');
+const more = <T,>(page: number, shown: Page<T> | null, next: Page<T>) => ({
+  ...next,
+  data: page > 1 && shown ? [...shown.data, ...next.data] : next.data,
+});
 
 const SEGMENTS = [
   { key: 'active', label: 'Active' },
@@ -40,7 +44,8 @@ export default function Engagement() {
   const [segment, setSegment] = useState<'active' | 'history'>('active');
   const [polls, setPolls] = useState<Poll[] | null>(null);
   const [suggestions, setSuggestions] = useState<Suggestion[]>([]);
-  const [history, setHistory] = useState<Page | null>(null);
+  const [history, setHistory] = useState<Page<Poll> | null>(null);
+  const [past, setPast] = useState<Page<Suggestion> | null>(null);
   const [error, setError] = useState('');
 
   const load = useCallback(() => {
@@ -66,11 +71,18 @@ export default function Engagement() {
 
   async function loadHistory(page: number) {
     try {
-      const response = await api.get<Page>(`/api/v1/polls/history?status=expired&page=${page}`);
-      setHistory((shown) => ({
-        ...response,
-        data: page > 1 && shown ? [...shown.data, ...response.data] : response.data,
-      }));
+      const response = await api.get<Page<Poll>>(`/api/v1/polls/history?status=expired&page=${page}`);
+      setHistory((shown) => more(page, shown, response));
+    } catch (e) {
+      setError(messageOf(e));
+    }
+  }
+
+  // Every suggestion fans sent, expired ones included, newest first (the web's Suggestions History).
+  async function loadPast(page: number) {
+    try {
+      const response = await api.get<{ suggestions: Page<Suggestion> }>(`/api/v1/suggestions?history=1&page=${page}`);
+      setPast((shown) => more(page, shown, response.suggestions));
     } catch (e) {
       setError(messageOf(e));
     }
@@ -79,6 +91,7 @@ export default function Engagement() {
   function show(key: 'active' | 'history') {
     setSegment(key);
     if (key === 'history' && !history) loadHistory(1);
+    if (key === 'history' && !past) loadPast(1);
   }
 
   function confirmDelete(poll: Poll) {
@@ -218,25 +231,63 @@ export default function Engagement() {
           </View>
         </>
       ) : (
-        <View style={card}>
-          <ThemedText type="smallBold">Past polls</ThemedText>
-          {history === null && !error ? <ActivityIndicator /> : null}
-          {history?.data.length === 0 ? (
-            <ThemedText type="small" themeColor="textSecondary">
-              No polls have ended yet.
-            </ThemedText>
-          ) : null}
-          {history?.data.map((poll) => (
-            <PollResults key={poll.id} poll={poll} />
-          ))}
-          {history && history.current_page < history.last_page ? (
-            <Pressable accessibilityRole="button" onPress={() => loadHistory(history.current_page + 1)}>
-              <ThemedText type="smallBold" style={{ color: theme.primary }}>
-                Show more polls
+        <>
+          <View style={card}>
+            <ThemedText type="smallBold">Past polls</ThemedText>
+            {history === null && !error ? <ActivityIndicator /> : null}
+            {history?.data.length === 0 ? (
+              <ThemedText type="small" themeColor="textSecondary">
+                No polls have ended yet.
               </ThemedText>
-            </Pressable>
-          ) : null}
-        </View>
+            ) : null}
+            {history?.data.map((poll) => (
+              <PollResults key={poll.id} poll={poll} />
+            ))}
+            {history && history.current_page < history.last_page ? (
+              <Pressable accessibilityRole="button" onPress={() => loadHistory(history.current_page + 1)}>
+                <ThemedText type="smallBold" style={{ color: theme.primary }}>
+                  Show more polls
+                </ThemedText>
+              </Pressable>
+            ) : null}
+          </View>
+
+          <View style={card}>
+            <ThemedText type="smallBold">Suggestions history</ThemedText>
+            {past === null && !error ? <ActivityIndicator /> : null}
+            {past?.data.length === 0 ? (
+              <ThemedText type="small" themeColor="textSecondary">
+                No suggestions yet.
+              </ThemedText>
+            ) : null}
+            {past?.data.map((item) => (
+              <View key={item.id} style={[styles.item, { borderColor: theme.backgroundElement }]}>
+                <View style={styles.heading}>
+                  <ThemedText type="smallBold" style={[styles.grow, { color: theme.primary }]}>
+                    {item.user?.name || 'Anonymous fan'}
+                  </ThemedText>
+                  <ThemedText type="small" themeColor="textSecondary">
+                    {shortDate(item.created_at)}
+                  </ThemedText>
+                </View>
+                <ThemedText>{item.content}</ThemedText>
+                <ThemedText
+                  type="small"
+                  themeColor="textSecondary"
+                  accessibilityLabel={`${plural(item.upvotes_count ?? 0, 'upvote')}, ${plural(item.downvotes_count ?? 0, 'downvote')}`}>
+                  {`👍 ${item.upvotes_count ?? 0}   👎 ${item.downvotes_count ?? 0}`}
+                </ThemedText>
+              </View>
+            ))}
+            {past && past.current_page < past.last_page ? (
+              <Pressable accessibilityRole="button" onPress={() => loadPast(past.current_page + 1)}>
+                <ThemedText type="smallBold" style={{ color: theme.primary }}>
+                  Show more suggestions
+                </ThemedText>
+              </Pressable>
+            ) : null}
+          </View>
+        </>
       )}
     </ScrollView>
   );

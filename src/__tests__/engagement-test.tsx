@@ -34,8 +34,8 @@ const poll = (extra: object = {}) => ({
   question: 'Next video?',
   expires_at: inHours(5),
   options: [
-    { id: 1, option_text: 'Lighting', votes: [{ id: 1 }, { id: 2 }, { id: 3 }] },
-    { id: 2, option_text: 'Editing', votes: [{ id: 4 }] },
+    { id: 1, option_text: 'Lighting', votes_count: 3 },
+    { id: 2, option_text: 'Editing', votes_count: 1 },
   ],
   ...extra,
 });
@@ -54,10 +54,12 @@ function serve({
   polls = [poll()],
   suggestions = [suggestion()],
   history = { data: [] as object[], current_page: 1, last_page: 1 },
+  past = { data: [] as object[], current_page: 1, last_page: 1 },
 } = {}) {
   mockGet.mockImplementation((path: string) => {
     if (path === '/api/v1/polls/creator/active') return Promise.resolve({ polls });
     if (path === '/api/v1/suggestions') return Promise.resolve({ suggestions });
+    if (path.startsWith('/api/v1/suggestions?history=1')) return Promise.resolve({ suggestions: past });
     if (path.startsWith('/api/v1/polls/history')) return Promise.resolve(history);
     return Promise.reject(new Error(`unexpected ${path}`));
   });
@@ -151,6 +153,37 @@ describe('engagement', () => {
     await fireEvent.press(screen.getByText('Show more polls'));
 
     expect(mockGet).toHaveBeenCalledWith('/api/v1/polls/history?status=expired&page=2');
+  });
+
+  // ENGAGE-04 fixed: the web's Suggestions History, expired suggestions included.
+  test('History lists past suggestions a page at a time', async () => {
+    serve({
+      past: {
+        data: [suggestion({ id: 12, content: 'Film a studio tour', upvotes_count: 4, downvotes_count: 1 })],
+        current_page: 1,
+        last_page: 2,
+      },
+    });
+    await render(<Engagement />);
+
+    await fireEvent.press(await screen.findByLabelText('History'));
+
+    expect(await screen.findByText('Film a studio tour')).toBeTruthy();
+    expect(screen.getByLabelText('4 upvotes, 1 downvote')).toBeTruthy();
+    expect(mockGet).toHaveBeenCalledWith('/api/v1/suggestions?history=1&page=1');
+
+    await fireEvent.press(screen.getByText('Show more suggestions'));
+
+    expect(mockGet).toHaveBeenCalledWith('/api/v1/suggestions?history=1&page=2');
+  });
+
+  test('History says so when there are no past suggestions', async () => {
+    serve();
+    await render(<Engagement />);
+
+    await fireEvent.press(await screen.findByLabelText('History'));
+
+    expect(await screen.findByText('No suggestions yet.')).toBeTruthy();
   });
 
   test('a failed load says so plainly', async () => {
