@@ -51,6 +51,9 @@ describe('the Me menu', () => {
 
     await fireEvent.press(screen.getByRole('button', { name: 'View your profile' }));
     expect(mockPush).toHaveBeenCalledWith('/creator/sarah1');
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Edit profile' }));
+    expect(mockPush).toHaveBeenCalledWith('/profile/edit');
   });
 
   test.each([

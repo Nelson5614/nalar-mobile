@@ -1,11 +1,12 @@
 import { Image } from 'expo-image';
-import { router, Stack, useLocalSearchParams } from 'expo-router';
+import { router, Stack, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
 import { BadgeIcon } from '@/components/badge-icon';
 import { CircleCard } from '@/components/circles';
+import { PhotoViewer } from '@/components/photo-viewer';
 import { ThemedText } from '@/components/themed-text';
 import { Avatar, Button, ErrorText } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
@@ -44,15 +45,19 @@ export default function CreatorProfile() {
   const [messageError, setMessageError] = useState('');
   const [videoTab, setVideoTab] = useState<VideoTab>('free');
   const [mainTab, setMainTab] = useState<'videos' | 'series' | 'circles'>('videos');
+  const [viewing, setViewing] = useState<{ uri: string; label: string } | null>(null);
 
-  useEffect(() => {
-    let cancelled = false;
-    load(id).then((result) => !cancelled && setLoaded(result));
+  // Again on every return, so a change made in Edit profile shows at once.
+  useFocusEffect(
+    useCallback(() => {
+      let cancelled = false;
+      load(id).then((result) => !cancelled && setLoaded(result));
 
-    return () => {
-      cancelled = true;
-    };
-  }, [id]);
+      return () => {
+        cancelled = true;
+      };
+    }, [id]),
+  );
 
   async function message(creatorId: number) {
     setMessageError('');
@@ -69,6 +74,7 @@ export default function CreatorProfile() {
   return (
     <View style={[styles.fill, { backgroundColor: theme.background }]}>
       <Stack.Screen options={{ headerShown: true, title: profile?.name ?? '', headerBackTitle: 'Back' }} />
+      <PhotoViewer uri={viewing?.uri ?? null} label={viewing?.label ?? ''} onClose={() => setViewing(null)} />
       {!loaded ? (
         <ActivityIndicator style={styles.fill} />
       ) : 'error' in loaded ? (
@@ -78,13 +84,27 @@ export default function CreatorProfile() {
       ) : (
         <ScrollView contentInsetAdjustmentBehavior="automatic" contentContainerStyle={styles.content}>
           {loaded.profile.cover_image_url ? (
-            <Image source={loaded.profile.cover_image_url} style={styles.cover} contentFit="cover" />
+            <Pressable
+              accessibilityRole="imagebutton"
+              accessibilityLabel="View banner"
+              onPress={() => setViewing({ uri: loaded.profile.cover_image_url!, label: 'Banner' })}>
+              <Image source={loaded.profile.cover_image_url} style={styles.cover} contentFit="cover" />
+            </Pressable>
           ) : null}
           <View style={styles.padded}>
             <View style={styles.identity}>
-              <Avatar uri={loaded.profile.profile_photo_url} name={loaded.profile.name} size={64} />
+              {loaded.profile.profile_photo_url ? (
+                <Pressable
+                  accessibilityRole="imagebutton"
+                  accessibilityLabel="View profile photo"
+                  onPress={() => setViewing({ uri: loaded.profile.profile_photo_url!, label: 'Profile photo' })}>
+                  <Avatar uri={loaded.profile.profile_photo_url} name={loaded.profile.name} size={64} />
+                </Pressable>
+              ) : (
+                <Avatar uri={null} name={loaded.profile.name} size={64} />
+              )}
               <View style={styles.identityText}>
-                <ThemedText type="subtitle">{loaded.profile.name}</ThemedText>
+                <ThemedText style={styles.name}>{loaded.profile.name}</ThemedText>
                 <ThemedText type="small" themeColor="textSecondary">
                   {`${plural(loaded.profile.subscriber_count, 'subscriber', 'subscribers')} · ${plural(loaded.profile.video_count, 'video', 'videos')}`}
                 </ThemedText>
@@ -101,9 +121,11 @@ export default function CreatorProfile() {
               </View>
             ) : null}
             {loaded.profile.bio ? <ThemedText>{loaded.profile.bio}</ThemedText> : null}
-            {!loaded.profile.is_me ? (
+            {loaded.profile.is_me ? (
+              <Button label="Edit profile" variant="secondary" onPress={() => router.push('/profile/edit')} />
+            ) : (
               <Button label="Message" variant="secondary" onPress={() => message(loaded.profile.id)} />
-            ) : null}
+            )}
             {messageError ? <ErrorText>{messageError}</ErrorText> : null}
           </View>
 
@@ -365,6 +387,7 @@ function Empty({ text }: { text: string }) {
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
+  name: { fontSize: 20, lineHeight: 26, fontWeight: 700 },
   content: { paddingBottom: Spacing.five, gap: Spacing.three },
   padded: { padding: Spacing.three, gap: Spacing.three },
   cover: { width: '100%', aspectRatio: 3 },

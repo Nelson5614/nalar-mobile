@@ -15,6 +15,8 @@ jest.mock('@/lib/session', () => ({
 }));
 
 jest.mock('expo-router', () => ({
+  // The profile reloads when it comes back into view, so an edit shows at once.
+  useFocusEffect: (effect: () => void) => jest.requireActual('react').useEffect(effect, [effect]),
   useLocalSearchParams: () => ({ id: 'c6' }),
   router: { push: (...args: unknown[]) => mockPush(...args) },
   Stack: { Screen: () => null },
@@ -242,13 +244,49 @@ describe('<CreatorProfile />', () => {
     expect(mockPush).toHaveBeenCalledWith({ pathname: '/conversation/[id]', params: { id: '12' } });
   });
 
-  test('your own profile has no message button', async () => {
+  test('your own profile has Edit profile instead of a message button', async () => {
     mockGet.mockResolvedValue(profile({ is_me: true }));
 
     await render(<CreatorProfile />);
 
     await screen.findByText('Sarah Creator');
     expect(screen.queryByRole('button', { name: 'Message' })).toBeNull();
+    await fireEvent.press(screen.getByRole('button', { name: 'Edit profile' }));
+    expect(mockPush).toHaveBeenCalledWith('/profile/edit');
+  });
+
+  // Anyone can open the banner or the photo to see the whole picture.
+  test('the banner and profile photo open full screen', async () => {
+    mockGet.mockResolvedValue(
+      profile({ cover_image_url: 'https://cdn.test/banner.jpg', profile_photo_url: 'https://cdn.test/me.jpg' }),
+    );
+    await render(<CreatorProfile />);
+
+    await fireEvent.press(await screen.findByRole('imagebutton', { name: 'View banner' }));
+    expect(screen.getByRole('image', { name: 'Banner' })).toBeTruthy();
+    await fireEvent.press(screen.getByRole('button', { name: 'Close photo' }));
+    expect(screen.queryByRole('image', { name: 'Banner' })).toBeNull();
+
+    await fireEvent.press(screen.getByRole('imagebutton', { name: 'View profile photo' }));
+    expect(screen.getByRole('image', { name: 'Profile photo' })).toBeTruthy();
+  });
+
+  test('without a photo there is nothing to open', async () => {
+    mockGet.mockResolvedValue(profile({ cover_image_url: null, profile_photo_url: null }));
+    await render(<CreatorProfile />);
+
+    await screen.findByText('Sarah Creator');
+    expect(screen.queryByRole('imagebutton', { name: 'View banner' })).toBeNull();
+    expect(screen.queryByRole('imagebutton', { name: 'View profile photo' })).toBeNull();
+  });
+
+  test("someone else's profile has no Edit profile button", async () => {
+    mockGet.mockResolvedValue(profile());
+
+    await render(<CreatorProfile />);
+
+    await screen.findByText('Sarah Creator');
+    expect(screen.queryByRole('button', { name: 'Edit profile' })).toBeNull();
   });
 
   test('a creator who cannot be found shows the message', async () => {

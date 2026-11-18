@@ -49,22 +49,33 @@ export default function Me() {
         <Avatar uri={me.profile_photo_url} name={me.name} size={56} />
         <View style={styles.headerText}>
           <View style={styles.nameRow}>
-            <ThemedText type="subtitle" numberOfLines={1} style={styles.name}>
+            <ThemedText numberOfLines={1} style={styles.name}>
               {me.name}
             </ThemedText>
             {(me.badges ?? []).map((badge) => (
               <BadgeIcon key={badge.slug} slug={badge.slug} name={badge.name} size={20} />
             ))}
           </View>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="View your profile"
-            hitSlop={8}
-            onPress={() => router.push(profilePath)}>
-            <ThemedText type="small" style={{ color: theme.primary }}>
-              View your profile
-            </ThemedText>
-          </Pressable>
+          <View style={styles.links}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="View your profile"
+              hitSlop={8}
+              onPress={() => router.push(profilePath)}>
+              <ThemedText type="small" style={{ color: theme.primary }}>
+                View your profile
+              </ThemedText>
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Edit profile"
+              hitSlop={8}
+              onPress={() => router.push('/profile/edit')}>
+              <ThemedText type="small" style={{ color: theme.primary }}>
+                Edit profile
+              </ThemedText>
+            </Pressable>
+          </View>
         </View>
       </View>
 
@@ -116,7 +127,8 @@ const styles = StyleSheet.create({
   header: { flexDirection: 'row', alignItems: 'center', gap: Spacing.three },
   headerText: { flex: 1, gap: Spacing.half },
   nameRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.one },
-  name: { flexShrink: 1 },
+  name: { flexShrink: 1, fontSize: 20, lineHeight: 26, fontWeight: 700 },
+  links: { flexDirection: 'row', gap: Spacing.three },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two + 2, borderRadius: 16, padding: Spacing.two + 4 },
   tile: {
     // A fixed half, so an odd last tile stays one column wide as on the web.
