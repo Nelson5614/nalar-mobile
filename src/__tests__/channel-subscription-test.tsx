@@ -56,10 +56,11 @@ describe('channel subscription', () => {
     await render(<ChannelSubscription />);
 
     const toggle = await screen.findByLabelText('Enable channel subscription');
-    expect(toggle.props.value).toBe(false);
+    expect(toggle.props.accessibilityState).toEqual({ checked: false });
     expect(screen.queryByLabelText('Monthly price (credits)')).toBeNull();
 
-    await fireEvent(toggle, 'valueChange', true);
+    await fireEvent.press(toggle);
+    expect(screen.getByLabelText('Enable channel subscription').props.accessibilityState).toEqual({ checked: true });
 
     expect(screen.getByLabelText('Monthly price (credits)')).toBeTruthy();
     expect(screen.getByText('Minimum 5 credits · maximum 500.')).toBeTruthy();
@@ -79,7 +80,7 @@ describe('channel subscription', () => {
     mockPut.mockResolvedValue({ enabled: true, monthly_price_credits: 40 });
     await render(<ChannelSubscription />);
 
-    await fireEvent(await screen.findByLabelText('Enable channel subscription'), 'valueChange', true);
+    await fireEvent.press(await screen.findByLabelText('Enable channel subscription'));
     await fireEvent.changeText(screen.getByLabelText('Monthly price (credits)'), '4a0');
     await fireEvent.press(screen.getByText('Save'));
 
@@ -97,7 +98,7 @@ describe('channel subscription', () => {
     mockPut.mockResolvedValue({ enabled: false, monthly_price_credits: 40 });
     await render(<ChannelSubscription />);
 
-    await fireEvent(await screen.findByLabelText('Enable channel subscription'), 'valueChange', false);
+    await fireEvent.press(await screen.findByLabelText('Enable channel subscription'));
     await fireEvent.press(screen.getByText('Save'));
 
     await waitFor(() =>

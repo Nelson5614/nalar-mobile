@@ -154,6 +154,28 @@ export function Checkbox({ label, checked, onChange, error }: CheckboxProps) {
   );
 }
 
+type ToggleProps = { label: string; value: boolean; onChange: (on: boolean) => void };
+
+/**
+ * An on/off switch drawn in JS, like the web's toggle. The native iOS Switch
+ * stopped responding to taps on newer iOS, so the app does not rely on it.
+ */
+export function Toggle({ label, value, onChange }: ToggleProps) {
+  const theme = useTheme();
+
+  return (
+    <Pressable
+      accessibilityRole="switch"
+      accessibilityLabel={label}
+      accessibilityState={{ checked: value }}
+      hitSlop={8}
+      onPress={() => onChange(!value)}
+      style={[styles.track, { backgroundColor: value ? theme.primary : theme.backgroundSelected }]}>
+      <View style={[styles.thumb, value && styles.thumbOn]} />
+    </Pressable>
+  );
+}
+
 /** A person's round photo, or a grey circle with a silhouette when they have none. */
 export function Avatar({ uri, name, size = 40 }: { uri?: string | null; name: string; size?: number }) {
   const theme = useTheme();
@@ -184,6 +206,19 @@ export function ErrorText({ children }: PropsWithChildren) {
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
+  track: { width: 51, height: 31, borderRadius: 16, padding: 2, justifyContent: 'center' },
+  thumb: {
+    width: 27,
+    height: 27,
+    borderRadius: 14,
+    backgroundColor: '#fff',
+    shadowColor: '#000',
+    shadowOpacity: 0.2,
+    shadowRadius: 2,
+    shadowOffset: { width: 0, height: 1 },
+    elevation: 2,
+  },
+  thumbOn: { alignSelf: 'flex-end' },
   avatarPlaceholder: { alignItems: 'center', justifyContent: 'center' },
   content: { flexGrow: 1, padding: Spacing.four, gap: Spacing.three },
   centered: { justifyContent: 'center' },

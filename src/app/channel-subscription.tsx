@@ -1,9 +1,9 @@
 import { Stack } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, ScrollView, StyleSheet, Switch, View } from 'react-native';
+import { ActivityIndicator, ScrollView, StyleSheet, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
-import { Button, ErrorText, Field } from '@/components/ui';
+import { Button, ErrorText, Field, Toggle } from '@/components/ui';
 import { MaxContentWidth, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { ApiError } from '@/lib/api';
@@ -100,14 +100,13 @@ export default function ChannelSubscription() {
                 When on, fans see a Subscribe button on your profile.
               </ThemedText>
             </View>
-            <Switch
-              accessibilityLabel="Enable channel subscription"
+            <Toggle
+              label="Enable channel subscription"
               value={enabled}
-              onValueChange={(on) => {
+              onChange={(on) => {
                 setEnabled(on);
                 setSaved(false);
               }}
-              trackColor={{ true: theme.primary }}
             />
           </View>
 
