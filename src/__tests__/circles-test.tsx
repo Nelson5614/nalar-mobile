@@ -237,7 +237,7 @@ describe('a circle', () => {
     expect(mockPost).toHaveBeenCalledWith('/api/v1/circle-memberships/31/reactivate');
   });
 
-  test('upcoming sessions are listed, and a live one opens on the web', async () => {
+  test('upcoming sessions are listed, and a live one opens in the app', async () => {
     serve(member, [
       {
         id: 5,
@@ -262,8 +262,11 @@ describe('a circle', () => {
     expect(screen.getByText('Live now')).toBeTruthy();
     expect(screen.queryByText('Old one')).toBeNull();
 
-    await fireEvent.press(screen.getByRole('button', { name: 'Join Lighting live on the web' }));
-    expect(mockOpenBrowser).toHaveBeenCalledWith('http://nalar.test/circles/11/sessions/6/live');
+    await fireEvent.press(screen.getByRole('button', { name: 'Join Lighting live' }));
+    expect(mockPush).toHaveBeenCalledWith({
+      pathname: '/circle/live',
+      params: { session: '6', title: 'Lighting live' },
+    });
   });
 
   test('the creator’s own circle has no join button', async () => {

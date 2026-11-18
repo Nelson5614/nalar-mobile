@@ -213,13 +213,28 @@ describe('one circle', () => {
     expect(screen.queryByRole('button', { name: 'Edit Old' })).toBeNull();
   });
 
-  test('going live opens the web studio, which hosts the room', async () => {
+  test('going live starts the session in the app', async () => {
     routeGets([session()]);
     await render(<HostedCircle />);
 
-    await fireEvent.press(await screen.findByRole('button', { name: 'Go live with Week one on the web' }));
+    await fireEvent.press(await screen.findByRole('button', { name: 'Go live with Week one' }));
 
-    expect(mockOpen).toHaveBeenCalledWith('http://nalar.test/creator/studio?tab=circles');
+    expect(mockPush).toHaveBeenCalledWith({
+      pathname: '/circle/live',
+      params: { session: '5', title: 'Week one', host: '1', start: '1' },
+    });
+  });
+
+  test('a session already live can be rejoined by the host', async () => {
+    routeGets([session({ status: 'live' })]);
+    await render(<HostedCircle />);
+
+    await fireEvent.press(await screen.findByRole('button', { name: 'Rejoin Week one' }));
+
+    expect(mockPush).toHaveBeenCalledWith({
+      pathname: '/circle/live',
+      params: { session: '5', title: 'Week one', host: '1' },
+    });
   });
 
   test('cancelling a session asks first', async () => {

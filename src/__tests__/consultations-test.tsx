@@ -141,7 +141,11 @@ describe('booking a consultation', () => {
     await fireEvent.changeText(screen.getByLabelText('What would you like to cover?'), 'My portfolio before applying');
     await fireEvent.press(screen.getByRole('button', { name: 'Book for 40 credits' }));
 
-    expect(Alert.alert).toHaveBeenCalledWith('Book this consultation?', 'This uses 40 of your 100 credits.', expect.any(Array));
+    expect(Alert.alert).toHaveBeenCalledWith(
+      'Book this consultation?',
+      'This uses 40 of your 100 credits.',
+      expect.any(Array),
+    );
     expect(mockPost).toHaveBeenCalledWith('/api/v1/consultations/bookings', {
       consultation_offering_id: 3,
       scheduled_for: '2026-11-05T10:00:00+00:00',
@@ -210,6 +214,31 @@ describe('my consultations', () => {
     expect(mockPost).toHaveBeenCalledWith('/api/v1/consultations/bookings/50/cancel');
     expect(await screen.findByText('Cancelled. 40 credits are back in your balance.')).toBeTruthy();
     expect(mockReload).toHaveBeenCalled();
+  });
+
+  // The server says when the room is open (ConsultationBookingPolicy::joinRoom).
+  test('an open room offers Join, for the guest and the host alike', async () => {
+    mockGet.mockResolvedValue({
+      data: {
+        as_guest: [booking({ can_join: true })],
+        as_host: [booking({ id: 51, can_join: true, fan: { name: 'Thabo' } })],
+      },
+    });
+    await render(<Mine />);
+
+    const joins = await screen.findAllByRole('button', { name: 'Join video call' });
+    expect(joins).toHaveLength(2);
+    await fireEvent.press(joins[1]);
+
+    expect(mockPush).toHaveBeenCalledWith({ pathname: '/consultations/room', params: { booking: '51' } });
+  });
+
+  test('a room that is not open has no Join button', async () => {
+    mockGet.mockResolvedValue({ data: { as_guest: [booking({ can_join: false })], as_host: [] } });
+    await render(<Mine />);
+
+    await screen.findByText('Portfolio review');
+    expect(screen.queryByRole('button', { name: 'Join video call' })).toBeNull();
   });
 
   test('a booking that can no longer be cancelled has no cancel button', async () => {

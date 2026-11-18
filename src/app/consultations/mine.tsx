@@ -1,4 +1,4 @@
-import { Stack } from 'expo-router';
+import { router, Stack } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, ScrollView, StyleSheet, View } from 'react-native';
 
@@ -18,6 +18,8 @@ type Booking = {
   creator?: { name: string } | null;
   fan?: { name: string } | null;
   can_cancel: boolean;
+  // The server decides (ConsultationBookingPolicy::joinRoom): a video booking, from shortly before it starts.
+  can_join?: boolean;
 };
 type Bookings = { as_guest: Booking[]; as_host: Booking[] };
 type Loaded = { bookings: Bookings } | { error: string };
@@ -89,7 +91,12 @@ export default function MyConsultations() {
         ) : (
           <>
             {bookings?.as_guest.map((booking) => (
-              <BookingRow key={`g${booking.id}`} booking={booking} other={booking.creator?.name} onCancel={confirmCancel} />
+              <BookingRow
+                key={`g${booking.id}`}
+                booking={booking}
+                other={booking.creator?.name}
+                onCancel={confirmCancel}
+              />
             ))}
             {bookings && bookings.as_host.length > 0 ? (
               <ThemedText type="smallBold" themeColor="textSecondary">
@@ -126,7 +133,15 @@ function BookingRow({
         </ThemedText>
       ) : null}
       <ThemedText type="small">{`${slotLabel(booking.scheduled_for)} · ${booking.status}`}</ThemedText>
-      {booking.can_cancel ? <Button label="Cancel booking" variant="secondary" onPress={() => onCancel(booking)} /> : null}
+      {booking.can_join ? (
+        <Button
+          label="Join video call"
+          onPress={() => router.push({ pathname: '/consultations/room', params: { booking: String(booking.id) } })}
+        />
+      ) : null}
+      {booking.can_cancel ? (
+        <Button label="Cancel booking" variant="secondary" onPress={() => onCancel(booking)} />
+      ) : null}
     </View>
   );
 }

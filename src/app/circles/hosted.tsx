@@ -1,5 +1,4 @@
 import { router, Stack, useFocusEffect, useLocalSearchParams } from 'expo-router';
-import * as WebBrowser from 'expo-web-browser';
 import { useCallback, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
@@ -9,7 +8,6 @@ import { MaxContentWidth, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { ApiError } from '@/lib/api';
 import { circleMeta } from '@/lib/circles';
-import { API_URL } from '@/lib/config';
 import { api } from '@/lib/session';
 import type { CircleSession, HostedCircle } from '@/lib/types';
 
@@ -30,8 +28,7 @@ const when = (iso: string) =>
   });
 
 // The web Studio's manage modal for one circle: its sessions, its details,
-// and deleting it. Hosting a session needs the live room, which the web
-// studio runs, so Go live opens it there.
+// and deleting it. Go live opens the session's room in the app.
 export default function HostedCircleScreen() {
   const theme = useTheme();
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -181,16 +178,30 @@ export default function HostedCircleScreen() {
                       {link(`Cancel ${session.title}`, () => confirmCancel(session), theme.danger)}
                       <Pressable
                         accessibilityRole="button"
-                        accessibilityLabel={`Go live with ${session.title} on the web`}
+                        accessibilityLabel={`Go live with ${session.title}`}
                         hitSlop={8}
-                        onPress={() => WebBrowser.openBrowserAsync(`${API_URL}/creator/studio?tab=circles`)}>
+                        disabled={busyId !== null}
+                        onPress={() =>
+                          router.push({
+                            pathname: '/circle/live',
+                            params: { session: String(session.id), title: session.title, host: '1', start: '1' },
+                          })
+                        }>
                         <ThemedText type="smallBold" style={{ color: theme.primary }}>
-                          Go live on the web
+                          Go live
                         </ThemedText>
                       </Pressable>
                     </View>
                   ) : session.status === 'live' ? (
-                    <View style={styles.actions}>{link(`End ${session.title}`, () => end(session), theme.danger)}</View>
+                    <View style={styles.actions}>
+                      {link(`Rejoin ${session.title}`, () =>
+                        router.push({
+                          pathname: '/circle/live',
+                          params: { session: String(session.id), title: session.title, host: '1' },
+                        }),
+                      )}
+                      {link(`End ${session.title}`, () => end(session), theme.danger)}
+                    </View>
                   ) : null}
                 </View>
               );

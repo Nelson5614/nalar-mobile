@@ -11,7 +11,7 @@ import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { ApiError } from '@/lib/api';
 import { circleMeta } from '@/lib/circles';
-import { API_URL, PLATFORM } from '@/lib/config';
+import { PLATFORM } from '@/lib/config';
 import { api, useSession } from '@/lib/session';
 import { shortDate } from '@/lib/time';
 import type { CircleDetail, CircleSession } from '@/lib/types';
@@ -110,7 +110,7 @@ export default function CircleScreen() {
               <Membership detail={loaded.detail} onChanged={afterChange} />
             </View>
 
-            <Sessions circleId={loaded.detail.circle.id} sessions={loaded.sessions} />
+            <Sessions sessions={loaded.sessions} />
           </>
         )}
       </ScrollView>
@@ -254,10 +254,9 @@ function ShortOf({ amount, topUpUrl, verb }: { amount: number; topUpUrl?: string
 }
 
 /**
- * What is coming up. A live session opens the web's room: Expo Go has no
- * LiveKit, so joining inside the app waits for the development build.
+ * What is coming up. A live session opens its room in the app.
  */
-function Sessions({ circleId, sessions }: { circleId: number; sessions: CircleSession[] }) {
+function Sessions({ sessions }: { sessions: CircleSession[] }) {
   const theme = useTheme();
   if (sessions.length === 0) return null;
 
@@ -287,9 +286,12 @@ function Sessions({ circleId, sessions }: { circleId: number; sessions: CircleSe
             {live ? (
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel={`Join ${session.title} on the web`}
+                accessibilityLabel={`Join ${session.title}`}
                 onPress={() =>
-                  WebBrowser.openBrowserAsync(`${API_URL}/circles/${circleId}/sessions/${session.id}/live`)
+                  router.push({
+                    pathname: '/circle/live',
+                    params: { session: String(session.id), title: session.title },
+                  })
                 }
                 style={[styles.joinLive, { backgroundColor: theme.primary }]}>
                 <ThemedText type="smallBold" style={styles.onDark}>
