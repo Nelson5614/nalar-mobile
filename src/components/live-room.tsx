@@ -69,10 +69,9 @@ export function RoomMessage({ message, onBack }: { message: string; onBack: () =
   );
 }
 
-function Room({ title, subtitle, onLeave }: { title: string; subtitle?: string; onLeave: () => void }) {
-  const state = useConnectionState();
-  const tracks = useTracks([{ source: Track.Source.Camera, withPlaceholder: true }]);
-  const { localParticipant, isMicrophoneEnabled, isCameraEnabled } = useLocalParticipant();
+/** Which camera the phone is using, and a way to switch to the other. Used inside a LiveKitRoom. */
+export function useCameraFlip() {
+  const { localParticipant } = useLocalParticipant();
   const [facing, setFacing] = useState<'user' | 'environment'>('user');
 
   async function flip() {
@@ -86,6 +85,15 @@ function Room({ title, subtitle, onLeave }: { title: string; subtitle?: string; 
       // The other camera is not there (a simulator, an old phone); keep this one.
     }
   }
+
+  return { facing, flip };
+}
+
+function Room({ title, subtitle, onLeave }: { title: string; subtitle?: string; onLeave: () => void }) {
+  const state = useConnectionState();
+  const tracks = useTracks([{ source: Track.Source.Camera, withPlaceholder: true }]);
+  const { localParticipant, isMicrophoneEnabled, isCameraEnabled } = useLocalParticipant();
+  const { facing, flip } = useCameraFlip();
 
   const columns = tracks.length > 2 ? 2 : 1;
 
@@ -168,7 +176,7 @@ function Room({ title, subtitle, onLeave }: { title: string; subtitle?: string; 
   );
 }
 
-function Control({
+export function Control({
   label,
   symbol,
   onPress,

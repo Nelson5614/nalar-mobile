@@ -16,7 +16,13 @@ type Section = { name: string; tab: string; icon: SymbolViewProps['name']; path?
 // screen for opens here; the rest open that tab of the web studio until they
 // do, so nothing a creator manages is out of reach from the phone.
 const SECTIONS: Section[] = [
-  { name: 'Streams', tab: 'streams', icon: 'dot.radiowaves.left.and.right', about: 'Go live and see past streams' },
+  {
+    name: 'Streams',
+    tab: 'streams',
+    icon: 'dot.radiowaves.left.and.right',
+    path: '/stream/new',
+    about: 'Go live from your camera',
+  },
   {
     name: 'Series',
     tab: 'series',

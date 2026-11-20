@@ -1,0 +1,287 @@
+import {
+  AudioSession,
+  isTrackReference,
+  LiveKitRoom,
+  useConnectionState,
+  useLocalParticipant,
+  useTracks,
+  VideoTrack,
+} from '@livekit/react-native';
+import { useKeepAwake } from 'expo-keep-awake';
+import { router, Stack, useLocalSearchParams } from 'expo-router';
+import { SymbolView } from 'expo-symbols';
+import { ConnectionState, Track } from 'livekit-client';
+import { useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, Alert, Pressable, StyleSheet, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+
+import { Control, RoomMessage, useCameraFlip } from '@/components/live-room';
+import { ThemedText } from '@/components/themed-text';
+import { ApiError } from '@/lib/api';
+import { api } from '@/lib/session';
+
+type Room = { token: string; livekit_host: string };
+type Phase = 'preview' | 'starting' | 'live';
+
+const messageOf = (e: unknown) => (e instanceof ApiError ? e.message : 'Something went wrong. Please try again.');
+
+// Opened straight from a link or a notification, there is no screen behind this one.
+const leave = () => (router.canGoBack() ? router.back() : router.replace('/'));
+
+// How often to ask whether Mux has picked the stream up, and is still showing it.
+const POLL_MS = 3000;
+
+/**
+ * Broadcasting from the phone camera. The camera opens as a preview in the
+ * stream's LiveKit room; "Go live" asks the server to forward it to Mux, and
+ * the stream shows as LIVE once Mux is receiving it, as the web studio does.
+ */
+export default function StreamBroadcast() {
+  const { id, title } = useLocalSearchParams<{ id: string; title?: string }>();
+  const [room, setRoom] = useState<Room | null>(null);
+  const [problem, setProblem] = useState('');
+
+  // A phone set down must not lock: iOS would suspend the camera and viewers
+  // would watch a frozen frame (STREAM-47).
+  useKeepAwake();
+
+  useEffect(() => {
+    let cancelled = false;
+    api
+      .post<{ data: Room }>(`/api/v1/creator/streams/${id}/phone/token`)
+      .then((response) => !cancelled && setRoom(response.data))
+      .catch((e) => !cancelled && setProblem(messageOf(e)));
+    return () => {
+      cancelled = true;
+    };
+  }, [id]);
+
+  useEffect(() => {
+    AudioSession.startAudioSession();
+    return () => {
+      AudioSession.stopAudioSession();
+    };
+  }, []);
+
+  return (
+    <View style={styles.fill}>
+      <Stack.Screen options={{ headerShown: false }} />
+      {problem ? (
+        <RoomMessage message={problem} onBack={leave} />
+      ) : room ? (
+        <LiveKitRoom
+          serverUrl={room.livekit_host}
+          token={room.token}
+          connect
+          audio
+          video
+          onError={() => setProblem('We couldn’t open your camera stream. Check your connection and try again.')}>
+          <Broadcast id={id} title={title ?? 'Live stream'} onEnded={setProblem} />
+        </LiveKitRoom>
+      ) : (
+        <ActivityIndicator color="#fff" style={styles.fill} />
+      )}
+    </View>
+  );
+}
+
+function Broadcast({ id, title, onEnded }: { id: string; title: string; onEnded: (message: string) => void }) {
+  const state = useConnectionState();
+  const tracks = useTracks([Track.Source.Camera]);
+  const { localParticipant, isMicrophoneEnabled } = useLocalParticipant();
+  const { facing, flip } = useCameraFlip();
+  const [phase, setPhase] = useState<Phase>('preview');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [liveSince, setLiveSince] = useState<number | null>(null);
+  const [now, setNow] = useState(() => Date.now());
+  const ending = useRef(false);
+
+  const camera = tracks.find((track) => track.participant.isLocal);
+
+  // Once on air, follow the stream's status: starting until Mux receives it,
+  // then live, and a message if it ends some other way (the web, a dropout).
+  useEffect(() => {
+    if (phase === 'preview') return;
+    let cancelled = false;
+
+    async function check() {
+      try {
+        const { data } = await api.get<{ data: { status: string } }>(`/api/v1/creator/streams/${id}`);
+        if (cancelled || ending.current) return;
+        if (data.status === 'live') {
+          setPhase('live');
+          setLiveSince((since) => since ?? Date.now());
+        } else if (data.status === 'ended') {
+          onEnded('Your stream has ended.');
+        }
+      } catch {
+        // A missed check is retried on the next tick.
+      }
+    }
+
+    check();
+    const timer = setInterval(check, POLL_MS);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [phase, id, onEnded]);
+
+  useEffect(() => {
+    if (!liveSince) return;
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [liveSince]);
+
+  async function goLive() {
+    if (busy) return;
+    setBusy(true);
+    setError('');
+    try {
+      await api.post(`/api/v1/creator/streams/${id}/phone/broadcast`);
+      setPhase('starting');
+    } catch (e) {
+      setError(messageOf(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function end() {
+    Alert.alert('End your stream?', 'Viewers will see that the stream has ended.', [
+      { text: 'Keep streaming', style: 'cancel' },
+      {
+        text: 'End stream',
+        style: 'destructive',
+        onPress: async () => {
+          ending.current = true;
+          await api.post(`/api/v1/creator/streams/${id}/end`).catch(() => {});
+          leave();
+        },
+      },
+    ]);
+  }
+
+  const close = () => (phase === 'preview' ? leave() : end());
+
+  return (
+    <View style={styles.fill}>
+      {camera && isTrackReference(camera) ? (
+        <VideoTrack trackRef={camera} style={StyleSheet.absoluteFill} objectFit="cover" mirror={facing === 'user'} />
+      ) : null}
+
+      <SafeAreaView style={styles.overlay} pointerEvents="box-none">
+        <View style={styles.top}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={phase === 'preview' ? 'Close' : 'End stream and close'}
+            onPress={close}
+            hitSlop={8}
+            style={styles.close}>
+            <SymbolView name="xmark" tintColor="#fff" size={18} />
+          </Pressable>
+          <ThemedText type="smallBold" style={[styles.light, styles.title]} numberOfLines={1}>
+            {title}
+          </ThemedText>
+          <View style={[styles.pill, phase === 'live' ? styles.livePill : styles.idlePill]}>
+            <ThemedText type="smallBold" style={styles.light}>
+              {phase === 'live' ? 'LIVE' : phase === 'starting' ? 'Starting…' : 'Preview'}
+            </ThemedText>
+          </View>
+        </View>
+        {liveSince ? (
+          <ThemedText type="small" style={[styles.light, styles.elapsed]}>
+            {elapsed(now - liveSince)}
+          </ThemedText>
+        ) : null}
+
+        <View style={styles.spacer} pointerEvents="none">
+          {state !== ConnectionState.Connected ? (
+            <ThemedText style={styles.light}>
+              {state === ConnectionState.Reconnecting ? 'Reconnecting…' : 'Opening your camera…'}
+            </ThemedText>
+          ) : null}
+        </View>
+
+        {error ? <ThemedText style={[styles.light, styles.error]}>{error}</ThemedText> : null}
+        <View style={styles.controls}>
+          <Control
+            label={isMicrophoneEnabled ? 'Mute microphone' : 'Turn microphone on'}
+            symbol={isMicrophoneEnabled ? 'mic.fill' : 'mic.slash.fill'}
+            onPress={() => localParticipant.setMicrophoneEnabled(!isMicrophoneEnabled)}
+          />
+          {phase === 'preview' ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Go live"
+              accessibilityState={{ busy, disabled: busy || state !== ConnectionState.Connected }}
+              disabled={busy || state !== ConnectionState.Connected}
+              onPress={goLive}
+              style={({ pressed }) => [styles.main, styles.goLive, (pressed || busy) && styles.pressed]}>
+              {busy ? (
+                <ActivityIndicator color="#fff" />
+              ) : (
+                <ThemedText type="smallBold" style={styles.light}>
+                  Go live
+                </ThemedText>
+              )}
+            </Pressable>
+          ) : (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="End stream"
+              onPress={end}
+              style={({ pressed }) => [styles.main, styles.endButton, pressed && styles.pressed]}>
+              <ThemedText type="smallBold" style={styles.light}>
+                End
+              </ThemedText>
+            </Pressable>
+          )}
+          <Control label="Flip camera" symbol="arrow.triangle.2.circlepath.camera.fill" onPress={flip} />
+        </View>
+      </SafeAreaView>
+    </View>
+  );
+}
+
+function elapsed(ms: number) {
+  const total = Math.max(0, Math.floor(ms / 1000));
+  const hours = Math.floor(total / 3600);
+  const minutes = String(Math.floor((total % 3600) / 60)).padStart(2, '0');
+  const seconds = String(total % 60).padStart(2, '0');
+  return hours ? `${hours}:${minutes}:${seconds}` : `${minutes}:${seconds}`;
+}
+
+const styles = StyleSheet.create({
+  fill: { flex: 1, backgroundColor: '#000' },
+  overlay: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, justifyContent: 'space-between' },
+  light: { color: '#fff' },
+  top: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingTop: 8 },
+  close: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: 'rgba(0,0,0,0.45)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  title: { flex: 1, textShadowColor: 'rgba(0,0,0,0.6)', textShadowRadius: 4 },
+  pill: { borderRadius: 6, paddingHorizontal: 8, paddingVertical: 2 },
+  livePill: { backgroundColor: '#dc2626' },
+  idlePill: { backgroundColor: 'rgba(0,0,0,0.55)' },
+  elapsed: { alignSelf: 'flex-end', paddingHorizontal: 16, paddingTop: 4 },
+  spacer: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  error: { textAlign: 'center', paddingHorizontal: 24, paddingBottom: 8 },
+  controls: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 24,
+    paddingVertical: 16,
+  },
+  main: { minWidth: 120, height: 56, borderRadius: 28, alignItems: 'center', justifyContent: 'center' },
+  goLive: { backgroundColor: '#dc2626', paddingHorizontal: 28 },
+  endButton: { backgroundColor: 'rgba(0,0,0,0.55)', borderWidth: 2, borderColor: '#dc2626', paddingHorizontal: 28 },
+  pressed: { opacity: 0.7 },
+});

@@ -90,8 +90,10 @@ describe('Creator Studio', () => {
     await fireEvent.press(screen.getByRole('button', { name: 'Consultations' }));
     expect(mockPush).toHaveBeenCalledWith('/consultations/manage');
 
-    await fireEvent.press(screen.getByRole('button', { name: 'Streams, opens on the web' }));
-    expect(mockOpen).toHaveBeenCalledWith('http://nalar.test/creator/studio?tab=streams');
+    // Streams go live from the phone camera now; OBS stays on the web.
+    await fireEvent.press(screen.getByRole('button', { name: 'Streams' }));
+    expect(mockPush).toHaveBeenCalledWith('/stream/new');
+    expect(mockOpen).not.toHaveBeenCalled();
   });
 });
 
