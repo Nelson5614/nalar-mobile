@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { Alert } from 'react-native';
 
-import WatchStream, { PANEL_POLL_MS, POLL_MS, TOKEN_REFRESH_MS } from '@/app/stream/[id]';
+import WatchStream, { PANEL_POLL_MS, POLL_MS, TOKEN_REFRESH_MS, WATCH_REPORT_MS } from '@/app/stream/[id]';
 import { ApiError } from '@/lib/api';
 
 const mockGet = jest.fn();
@@ -181,6 +181,71 @@ afterEach(() => {
 });
 
 // FEATURE_PLAN.md §14 decision 17: stay in the chat, or ask to join the creator on camera.
+// Watch time feeds the creator's stream analytics, as the web sends it.
+describe('watch time', () => {
+  const reports = () => mockPost.mock.calls.filter(([path]) => path === '/api/v1/streams/41/watch-time');
+
+  test('while a stream plays, every 30 seconds the app reports 30 seconds watched', async () => {
+    jest.useFakeTimers();
+    respond(payload());
+    await render(<WatchStream />);
+    expect(await screen.findByText('LIVE')).toBeTruthy();
+
+    await act(async () => {
+      jest.advanceTimersByTime(WATCH_REPORT_MS);
+    });
+
+    expect(reports()).toEqual([['/api/v1/streams/41/watch-time', { watch_time: 30 }]]);
+  });
+
+  test('a report that fails is added to the next one', async () => {
+    jest.useFakeTimers();
+    respond(payload());
+    mockPost.mockImplementation(async (path: string) => {
+      if (path === '/api/v1/streams/41/watch-time' && reports().length === 1) throw new Error('offline');
+      return {};
+    });
+    await render(<WatchStream />);
+    expect(await screen.findByText('LIVE')).toBeTruthy();
+
+    await act(async () => {
+      jest.advanceTimersByTime(WATCH_REPORT_MS);
+    });
+    await act(async () => {
+      jest.advanceTimersByTime(WATCH_REPORT_MS);
+    });
+
+    expect(reports()[1]).toEqual(['/api/v1/streams/41/watch-time', { watch_time: 60 }]);
+  });
+
+  test('leaving reports the seconds since the last report', async () => {
+    jest.useFakeTimers();
+    respond(payload());
+    const view = await render(<WatchStream />);
+    expect(await screen.findByText('LIVE')).toBeTruthy();
+
+    await act(async () => {
+      jest.advanceTimersByTime(12_000);
+    });
+    await view.unmount();
+
+    expect(reports()).toEqual([['/api/v1/streams/41/watch-time', { watch_time: 12 }]]);
+  });
+
+  test('nothing is reported for a stream that has not started', async () => {
+    jest.useFakeTimers();
+    respond(payload({ isLive: false }, { status: 'created' }));
+    await render(<WatchStream />);
+    expect(await screen.findByText('Upcoming')).toBeTruthy();
+
+    await act(async () => {
+      jest.advanceTimersByTime(WATCH_REPORT_MS);
+    });
+
+    expect(reports()).toEqual([]);
+  });
+});
+
 describe('the stream panel', () => {
   const open = (extra: object = {}) => ({ available: true, status: null, muted: false, seats_left: 3, ...extra });
 

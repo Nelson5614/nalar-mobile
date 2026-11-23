@@ -2,7 +2,16 @@ import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
 import * as WebBrowser from 'expo-web-browser';
 import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, KeyboardAvoidingView, Platform, Pressable, StyleSheet, View } from 'react-native';
+import {
+  ActivityIndicator,
+  Alert,
+  AppState,
+  KeyboardAvoidingView,
+  Platform,
+  Pressable,
+  StyleSheet,
+  View,
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ChannelSubscribe } from '@/components/channel-subscribe';
@@ -48,6 +57,9 @@ export const POLL_MS = 10_000;
 export const TOKEN_REFRESH_MS = 4 * 60 * 1000;
 // How often a viewer's place on the panel is checked; inside the server's limit.
 export const PANEL_POLL_MS = 5000;
+// How often watch time is reported, as the web does, and the server's cap per report.
+export const WATCH_REPORT_MS = 30_000;
+const MAX_REPORT_SECONDS = 240;
 
 type FanPanel = { available: boolean; status: string | null; muted: boolean; seats_left: number };
 type PanelRoom = { token: string; livekit_host: string };
@@ -141,6 +153,35 @@ export default function WatchStream() {
   useEffect(() => {
     if (playing === null) return;
     api.post(`/api/v1/streams/${playing}/track-view`)?.catch?.(() => {});
+  }, [playing]);
+
+  // Watch time for the creator's analytics, as the web sends it: what was
+  // watched since the last report, every 30 seconds and on leaving. A report
+  // that fails is added to the next; time in the background is not counted.
+  useEffect(() => {
+    if (playing === null) return;
+    let owed = 0;
+    let since = Date.now();
+    const count = () => {
+      if (AppState.currentState !== 'background') owed += Math.round((Date.now() - since) / 1000);
+      since = Date.now();
+    };
+    const report = () => {
+      count();
+      const seconds = Math.min(owed, MAX_REPORT_SECONDS);
+      if (seconds < 1) return;
+      api
+        .post(`/api/v1/streams/${playing}/watch-time`, { watch_time: seconds })
+        ?.then?.(() => {
+          owed -= seconds;
+        })
+        ?.catch?.(() => {});
+    };
+    const timer = setInterval(report, WATCH_REPORT_MS);
+    return () => {
+      clearInterval(timer);
+      report();
+    };
   }, [playing]);
 
   async function afterUnlock() {
