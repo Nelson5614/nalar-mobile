@@ -12,6 +12,9 @@ export class ApiError extends Error {
     message: string,
     public fieldErrors: Record<string, string> = {},
     public reference?: string,
+    // The server's whole reply, for a refusal that says what would let the
+    // person in (a subscribers video names its channel). Never shown as is.
+    public body?: unknown,
   ) {
     super(message);
     this.name = 'ApiError';
@@ -67,7 +70,7 @@ export function createApi({ baseUrl, getToken, onUnauthorized, fetchImpl = fetch
       if (Array.isArray(messages) && typeof messages[0] === 'string') fieldErrors[field] = messages[0];
     }
 
-    throw new ApiError(response.status, message, fieldErrors, json?.reference);
+    throw new ApiError(response.status, message, fieldErrors, json?.reference, json ?? undefined);
   }
 
   return {

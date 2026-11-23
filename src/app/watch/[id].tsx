@@ -5,6 +5,7 @@ import * as WebBrowser from 'expo-web-browser';
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
+import { ChannelSubscribe } from '@/components/channel-subscribe';
 import ProtectedVideo from '@/components/protected-video';
 import { Comments, UpNext, VideoDetails } from '@/components/watch';
 import { ThemedText } from '@/components/themed-text';
@@ -18,7 +19,15 @@ import { canPlay, episodeRoute } from '@/lib/series';
 import { api, useSession } from '@/lib/session';
 import type { MediaDetail, SeriesDetail } from '@/lib/types';
 
-type Loaded = { media: MediaDetail; playback: Playback } | { error: string };
+type Creator = { id: number; name: string };
+type Loaded = { media: MediaDetail; playback: Playback } | { error: string; subscribeTo?: Creator };
+
+/** A subscribers video refused to this fan names the channel that unlocks it. */
+function channelToJoin(e: unknown): Creator | undefined {
+  if (!(e instanceof ApiError) || e.status !== 403) return undefined;
+  const body = e.body as { needs_subscription?: boolean; creator?: Creator } | undefined;
+  return body?.needs_subscription && body.creator ? body.creator : undefined;
+}
 
 async function load(id: string): Promise<Loaded> {
   try {
@@ -26,7 +35,10 @@ async function load(id: string): Promise<Loaded> {
 
     return { media, playback: await resolvePlayback(api, media) };
   } catch (e) {
-    return { error: e instanceof ApiError ? e.message : 'Something went wrong. Please try again.' };
+    return {
+      error: e instanceof ApiError ? e.message : 'Something went wrong. Please try again.',
+      subscribeTo: channelToJoin(e),
+    };
   }
 }
 
@@ -118,6 +130,14 @@ export default function Watch() {
         ) : 'error' in loaded ? (
           <View style={styles.padded}>
             <ErrorText>{loaded.error}</ErrorText>
+            {/* Subscribing reloads the video, which then plays. */}
+            {loaded.subscribeTo ? (
+              <ChannelSubscribe
+                creatorId={loaded.subscribeTo.id}
+                creatorName={loaded.subscribeTo.name}
+                onChange={afterUnlock}
+              />
+            ) : null}
           </View>
         ) : (
           <>

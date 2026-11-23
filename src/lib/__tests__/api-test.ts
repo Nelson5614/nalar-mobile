@@ -108,6 +108,27 @@ describe('createApi', () => {
     expect(error.message).toBe('Your sign-in has expired. Please sign in again.');
   });
 
+  // A refusal can say what would let the person in (whose channel to join),
+  // so a screen can offer that instead of a dead end.
+  test('a refusal keeps what the server said beyond its message', async () => {
+    const { api, fetchImpl } = setup();
+    fetchImpl.mockReturnValue(
+      respond(403, {
+        message: 'Only Sarah Creator’s channel subscribers can watch this video.',
+        needs_subscription: true,
+        creator: { id: 6, name: 'Sarah Creator' },
+      }),
+    );
+
+    const error = await api.get('/api/v1/media/v4').catch((e) => e);
+
+    expect(error).toBeInstanceOf(ApiError);
+    expect(error.status).toBe(403);
+    expect(error.body).toEqual(
+      expect.objectContaining({ needs_subscription: true, creator: { id: 6, name: 'Sarah Creator' } }),
+    );
+  });
+
   test('a server error shows the safe message the server sent', async () => {
     const { api, fetchImpl } = setup();
     fetchImpl.mockReturnValue(

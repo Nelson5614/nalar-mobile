@@ -46,6 +46,22 @@ jest.mock('expo-router', () => ({
   },
 }));
 
+// The subscribe control has its own tests (channel-subscribe-test); here a press stands for a
+// completed subscription, which calls onChange.
+jest.mock('@/components/channel-subscribe', () => {
+  const { Pressable, Text } = jest.requireActual('react-native');
+  return {
+    ChannelSubscribe: ({ creatorName, onChange }: { creatorName: string; onChange?: () => void }) => (
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`Subscribe to ${creatorName} (mock)`}
+        onPress={onChange}>
+        <Text>subscribe</Text>
+      </Pressable>
+    ),
+  };
+});
+
 jest.mock('@/components/protected-video', () => {
   const { Pressable, Text } = jest.requireActual('react-native');
   return {
@@ -166,6 +182,40 @@ describe('<Watch /> inside a series', () => {
     await fireEvent.press(await screen.findByRole('button', { name: 'finish video' }));
 
     expect(mockReplace).toHaveBeenCalledWith({ pathname: '/watch/[id]', params: { id: '5', series: '9' } });
+  });
+});
+
+describe('<Watch /> a subscribers video', () => {
+  const refusal = () =>
+    new ApiError(403, 'Only Sarah Creator’s channel subscribers can watch this video.', {}, undefined, {
+      message: 'Only Sarah Creator’s channel subscribers can watch this video.',
+      needs_subscription: true,
+      creator: { id: 6, name: 'Sarah Creator' },
+    });
+
+  // The server used to give only a bare refusal, so a fan hit a dead end.
+  test('offers the creator’s subscription where the video would be, and plays once subscribed', async () => {
+    let subscribed = false;
+    mockGet.mockImplementation(async (path: string) => {
+      if (path !== '/api/v1/media/4') throw new Error(`unexpected ${path}`);
+      if (!subscribed) throw refusal();
+      return detail();
+    });
+    await render(<Watch />);
+
+    expect(await screen.findByText('Only Sarah Creator’s channel subscribers can watch this video.')).toBeTruthy();
+    subscribed = true;
+    await fireEvent.press(screen.getByRole('button', { name: 'Subscribe to Sarah Creator (mock)' }));
+
+    expect(await screen.findByText(/playing https:\/\/stream\.mux\.com\/pb-1\.m3u8/)).toBeTruthy();
+  });
+
+  test('any other refusal is just the message', async () => {
+    mockGet.mockRejectedValue(new ApiError(403, 'This video isn’t available.'));
+    await render(<Watch />);
+
+    expect(await screen.findByText('This video isn’t available.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Subscribe to/ })).toBeNull();
   });
 });
 
