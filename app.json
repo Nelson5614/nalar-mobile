@@ -1,7 +1,7 @@
 {
   "expo": {
     "name": "Nalar",
-    "slug": "nalar-mobile",
+    "slug": "nalar",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
@@ -13,7 +13,10 @@
       "infoPlist": {
         "NSAppTransportSecurity": {
           "NSExceptionDomains": {
-            "nalar.test": { "NSExceptionAllowsInsecureHTTPLoads": true, "NSIncludesSubdomains": true }
+            "nalar.test": {
+              "NSExceptionAllowsInsecureHTTPLoads": true,
+              "NSIncludesSubdomains": true
+            }
           }
         }
       }
@@ -70,6 +73,12 @@
     "experiments": {
       "typedRoutes": true,
       "reactCompiler": true
-    }
+    },
+    "extra": {
+      "eas": {
+        "projectId": "ad204b07-d9ae-44ca-8db2-0baae3b240b0"
+      }
+    },
+    "owner": "essential-galleria"
   }
 }
