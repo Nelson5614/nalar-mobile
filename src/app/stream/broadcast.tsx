@@ -16,6 +16,7 @@ import { ActivityIndicator, Alert, Pressable, StyleSheet, View } from 'react-nat
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Control, RoomMessage, useCameraFlip } from '@/components/live-room';
+import { StreamChat } from '@/components/stream-chat';
 import { ThemedText } from '@/components/themed-text';
 import { ApiError } from '@/lib/api';
 import { api } from '@/lib/session';
@@ -204,6 +205,8 @@ function Broadcast({ id, title, onEnded }: { id: string; title: string; onEnded:
           ) : null}
         </View>
 
+        {/* Viewers' chat over the camera once on air; the creator can answer from here. */}
+        {phase !== 'preview' ? <StreamChat streamId={Number(id)} live={phase === 'live'} overlay /> : null}
         {error ? <ThemedText style={[styles.light, styles.error]}>{error}</ThemedText> : null}
         <View style={styles.controls}>
           <Control

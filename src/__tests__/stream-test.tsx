@@ -59,6 +59,16 @@ jest.mock('livekit-client', () => ({
   ConnectionState: { Connected: 'connected', Connecting: 'connecting', Reconnecting: 'reconnecting' },
 }));
 
+// The chat has its own tests (stream-chat-test); here it only shows where it appears.
+jest.mock('@/components/stream-chat', () => {
+  const { Text } = jest.requireActual('react-native');
+  return {
+    StreamChat: ({ streamId, live, overlay }: { streamId: number; live: boolean; overlay?: boolean }) => (
+      <Text>{`chat for ${streamId} live=${live} overlay=${Boolean(overlay)}`}</Text>
+    ),
+  };
+});
+
 const earnings = { credit_value_lsl: 1, platform_fee_percentage: 25, sale_fees: {} };
 
 beforeEach(() => {
@@ -151,6 +161,20 @@ describe('broadcasting', () => {
     expect(await screen.findByText('Preview')).toBeTruthy();
     expect(mockKeepAwake).toHaveBeenCalled();
   });
+
+  test('the preview has no chat; once live, the chat shows over the camera', async () => {
+    mockPost
+      .mockResolvedValueOnce({ data: { token: 'jwt', livekit_host: 'wss://live.test', room: 'stream-41' } })
+      .mockResolvedValueOnce({ data: { status: 'created' } });
+    mockGet.mockResolvedValue({ data: { id: 41, status: 'live' } });
+    await render(<StreamBroadcast />);
+
+    const goLive = await screen.findByRole('button', { name: 'Go live' });
+    expect(screen.queryByText(/chat for/)).toBeNull();
+
+    await fireEvent.press(goLive);
+    expect(await screen.findByText('chat for 41 live=true overlay=true', {}, { timeout: 5000 })).toBeTruthy();
+  }, 10000);
 
   test('going live puts the camera on air and shows LIVE once Mux sees it', async () => {
     mockPost

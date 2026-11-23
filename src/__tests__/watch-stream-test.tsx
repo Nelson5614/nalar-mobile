@@ -9,6 +9,9 @@ const mockPost = jest.fn();
 const mockReload = jest.fn();
 const mockOpenBrowser = jest.fn();
 const mockPush = jest.fn();
+const mockBack = jest.fn();
+const mockReplace = jest.fn();
+let mockCanGoBack = true;
 let mockBalance = 100;
 
 jest.mock('@/lib/session', () => ({
@@ -31,15 +34,43 @@ jest.mock('expo-web-browser', () => ({ openBrowserAsync: (...args: unknown[]) =>
 jest.mock('expo-router', () => ({
   useLocalSearchParams: () => ({ id: 's41' }),
   Stack: { Screen: () => null },
-  router: { push: (...args: unknown[]) => mockPush(...args) },
+  router: {
+    push: (...args: unknown[]) => mockPush(...args),
+    back: (...args: unknown[]) => mockBack(...args),
+    replace: (...args: unknown[]) => mockReplace(...args),
+    canGoBack: () => mockCanGoBack,
+  },
 }));
 
 jest.mock('@/components/protected-video', () => {
   const { Text } = jest.requireActual('react-native');
   return {
     __esModule: true,
-    default: ({ url, protect, watermark }: { url: string; protect: boolean; watermark?: string }) => (
-      <Text>{`playing ${url} protect=${protect} mark=${watermark ?? ''}`}</Text>
+    default: ({
+      url,
+      protect,
+      watermark,
+      fill,
+    }: {
+      url: string;
+      protect: boolean;
+      watermark?: string;
+      fill?: boolean;
+    }) => (
+      <>
+        <Text>{`playing ${url} protect=${protect} mark=${watermark ?? ''}`}</Text>
+        {fill ? <Text>full screen</Text> : null}
+      </>
+    ),
+  };
+});
+
+// The chat has its own tests (stream-chat-test); here it only shows where it appears.
+jest.mock('@/components/stream-chat', () => {
+  const { Text } = jest.requireActual('react-native');
+  return {
+    StreamChat: ({ streamId, live, overlay }: { streamId: number; live: boolean; overlay?: boolean }) => (
+      <Text>{`chat for ${streamId} live=${live} overlay=${Boolean(overlay)}`}</Text>
     ),
   };
 });
@@ -53,6 +84,7 @@ const stream = (extra: object = {}) => ({
   is_premium: false,
   access_level: 'public',
   credit_cost: null,
+  chat_enabled: true,
   creator: { id: 6, name: 'Sarah Creator', profile_photo_url: null },
   ...extra,
 });
@@ -93,6 +125,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   jest.useRealTimers();
   mockBalance = 100;
+  mockCanGoBack = true;
   mockPost.mockResolvedValue({});
 });
 
@@ -101,6 +134,58 @@ afterEach(() => {
 });
 
 describe('watching a stream', () => {
+  // Like a TikTok live: the stream fills the phone, with the chat floating over it.
+  test('a live stream fills the screen with the chat over it', async () => {
+    respond(payload());
+    await render(<WatchStream />);
+
+    expect(await screen.findByText('full screen')).toBeTruthy();
+    expect(screen.getByText('chat for 41 live=true overlay=true')).toBeTruthy();
+  });
+
+  test('a replay has no chat', async () => {
+    respond(payload({ isLive: false, playbackId: 'pb-rec' }, { status: 'ended' }));
+    await render(<WatchStream />);
+
+    expect(await screen.findByText('Replay')).toBeTruthy();
+    expect(screen.queryByText(/chat for/)).toBeNull();
+  });
+
+  test('the close button leaves, and goes home when opened from a notification', async () => {
+    respond(payload());
+    await render(<WatchStream />);
+    await fireEvent.press(await screen.findByRole('button', { name: 'Close' }));
+    expect(mockBack).toHaveBeenCalled();
+
+    mockCanGoBack = false;
+    await fireEvent.press(screen.getByRole('button', { name: 'Close' }));
+    expect(mockReplace).toHaveBeenCalledWith('/');
+  });
+
+  test('tapping the creator opens their profile', async () => {
+    respond(payload());
+    await render(<WatchStream />);
+
+    await fireEvent.press(await screen.findByRole('link', { name: 'Sarah Creator' }));
+    expect(mockPush).toHaveBeenCalledWith({ pathname: '/creator/[id]', params: { id: '6' } });
+  });
+
+  test('a fan who has not unlocked the stream sees no chat, as the server refuses it', async () => {
+    respond(lockedPaid);
+    await render(<WatchStream />);
+
+    expect(await screen.findByText('Unlock this stream for 15 credits.')).toBeTruthy();
+    expect(screen.queryByText(/chat for/)).toBeNull();
+  });
+
+  test('a stream with chat turned off shows none', async () => {
+    respond(payload({}, { chat_enabled: false }));
+    await render(<WatchStream />);
+
+    expect(await screen.findByText('Morning Q&A')).toBeTruthy();
+    expect(screen.queryByText(/chat for/)).toBeNull();
+  });
+
   test('a free live stream plays, says it is live and counts the viewer', async () => {
     respond(payload());
     await render(<WatchStream />);
@@ -217,6 +302,49 @@ describe('watching a stream', () => {
     });
 
     expect(await screen.findByText('This stream has ended, and no replay was saved.')).toBeTruthy();
+  });
+
+  // A stream deleted while fans watch used to stay on screen as LIVE with an
+  // open chat box, and every message failed with "We couldn't find that".
+  test('a stream removed while watching says so, with no chat left to fail', async () => {
+    jest.useFakeTimers();
+    let removed = false;
+    mockGet.mockImplementation(async (path: string) => {
+      if (path !== '/api/v1/streams/s41') throw new Error(`unexpected ${path}`);
+      if (removed) throw new ApiError(404, 'We couldn’t find that. It may have been removed.');
+      return payload();
+    });
+    await render(<WatchStream />);
+    expect(await screen.findByText('chat for 41 live=true overlay=true')).toBeTruthy();
+
+    removed = true;
+    await act(async () => {
+      jest.advanceTimersByTime(POLL_MS);
+    });
+
+    expect(await screen.findByText('We couldn’t find that. It may have been removed.')).toBeTruthy();
+    expect(screen.queryByText(/chat for/)).toBeNull();
+    expect(screen.getByRole('button', { name: 'Go back' })).toBeTruthy();
+  });
+
+  test('a missed check while live keeps the stream playing', async () => {
+    jest.useFakeTimers();
+    let offline = false;
+    mockGet.mockImplementation(async (path: string) => {
+      if (offline) throw new Error('offline');
+      if (path === '/api/v1/streams/s41') return payload();
+      throw new Error(`unexpected ${path}`);
+    });
+    await render(<WatchStream />);
+    expect(await screen.findByText('LIVE')).toBeTruthy();
+
+    offline = true;
+    await act(async () => {
+      jest.advanceTimersByTime(POLL_MS);
+    });
+
+    expect(screen.getByText('LIVE')).toBeTruthy();
+    expect(screen.getByText('chat for 41 live=true overlay=true')).toBeTruthy();
   });
 
   test('an ended stream plays its replay', async () => {

@@ -10,7 +10,16 @@ import { AppState, StyleSheet, View } from 'react-native';
 import { ThemedText } from '@/components/themed-text';
 import { watermarkSpot } from '@/lib/watermark';
 
-type Props = { url: string; protect: boolean; watermark?: string; onEnd?: () => void };
+type Props = { url: string; protect: boolean; watermark?: string; onEnd?: () => void; fill?: boolean };
+
+/**
+ * How a full-screen video sits on a phone held upright: a portrait stream (a
+ * phone broadcast is 720 by 1280) fills it, as on TikTok; a landscape one
+ * (OBS) is shown whole with bars rather than cropped to a sliver.
+ */
+export function fitFor(size: { width: number; height: number } | undefined): 'cover' | 'contain' {
+  return size && size.height >= size.width ? 'cover' : 'contain';
+}
 
 /**
  * The app's version of the web ProtectedPlayer (FEATURE_PLAN.md §10). Paid
@@ -19,10 +28,18 @@ type Props = { url: string; protect: boolean; watermark?: string; onEnd?: () => 
  * watermark cannot be lost in native fullscreen. This deters recording; it
  * does not prevent it (PIRACY-06).
  */
-export default function ProtectedVideo({ url, protect, watermark, onEnd }: Props) {
+export default function ProtectedVideo({ url, protect, watermark, onEnd, fill = false }: Props) {
   const player = useVideoPlayer(url, (p) => p.play());
   const [inFront, setInFront] = useState(AppState.currentState === 'active');
+  const [fit, setFit] = useState<'cover' | 'contain'>('contain');
   const onEndRef = useRef(onEnd);
+
+  useEffect(() => {
+    if (!fill) return;
+    const subscription = player.addListener('videoTrackChange', ({ videoTrack }) => setFit(fitFor(videoTrack?.size)));
+
+    return () => subscription.remove();
+  }, [player, fill]);
 
   useEffect(() => {
     onEndRef.current = onEnd;
@@ -45,12 +62,13 @@ export default function ProtectedVideo({ url, protect, watermark, onEnd }: Props
   }, [player]);
 
   return (
-    <View style={styles.frame}>
+    <View style={fill ? styles.fill : styles.frame}>
       <VideoView
         player={player}
         style={StyleSheet.absoluteFill}
-        nativeControls
-        contentFit="contain"
+        // A live stream has nothing to scrub, and TikTok shows none.
+        nativeControls={!fill}
+        contentFit={fill ? fit : 'contain'}
         allowsPictureInPicture={!protect}
         fullscreenOptions={{ enable: !protect }}
       />
@@ -89,6 +107,7 @@ function Protection({ watermark }: { watermark?: string }) {
 
 const styles = StyleSheet.create({
   frame: { width: '100%', aspectRatio: 16 / 9, backgroundColor: '#000' },
+  fill: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: '#000' },
   cover: { backgroundColor: '#000' },
   mark: { position: 'absolute', color: 'rgba(255,255,255,0.55)' },
 });

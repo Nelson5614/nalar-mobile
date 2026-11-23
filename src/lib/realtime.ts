@@ -93,6 +93,49 @@ export function watchLiveStreams(config: RealtimeConfig | undefined, onChange: (
   return () => echo?.leave('streams');
 }
 
+export type StreamChatMessage = {
+  id: number;
+  message: string;
+  is_system_message?: boolean;
+  user?: { id?: number | null; name?: string | null; profile_photo_url?: string | null } | null;
+};
+
+export type StreamChatEvents = {
+  onMessage: (message: StreamChatMessage) => void;
+  // The creator removed a message; it goes for everyone.
+  onRemoved: (messageId: number) => void;
+  onViewers: (count: number) => void;
+};
+
+/**
+ * Joins a live stream's chat, the presence channel the web stream page uses.
+ * The server authorises it with the stream's view policy, so a fan who has
+ * not unlocked a paid stream is refused. Returns null when the server
+ * publishes no realtime key, and the chat polls instead.
+ */
+export function joinStreamChat(
+  config: RealtimeConfig | undefined,
+  streamId: number,
+  events: StreamChatEvents,
+): (() => void) | null {
+  if (!config?.key || !config.host) return null;
+
+  const name = `stream-chat.${streamId}`;
+  let viewers = 0;
+  connect(config)
+    .join(name)
+    .here((members: unknown[]) => {
+      viewers = members.length;
+      events.onViewers(viewers);
+    })
+    .joining(() => events.onViewers(++viewers))
+    .leaving(() => events.onViewers((viewers = Math.max(0, viewers - 1))))
+    .listen('.StreamChatMessageSent', (e: { chatMessage: StreamChatMessage }) => events.onMessage(e.chatMessage))
+    .listen('.StreamChatMessageModerated', (e: { message_id: number }) => events.onRemoved(e.message_id));
+
+  return () => echo?.leave(name);
+}
+
 /**
  * Joins a thread's private channel. Returns null when the server publishes no
  * realtime key, and the screen keeps polling instead.
