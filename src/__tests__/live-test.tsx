@@ -65,6 +65,79 @@ beforeEach(() => {
 });
 
 // The web's circle LiveRoom.vue and consultation Room.vue, inside the app.
+// Three or more people share the screen two by two. Sized with a percentage
+// width the tiles came out at zero and the grid was blank, seen on a stream
+// panel with three people; the size is now worked out from the screen.
+describe('CameraGrid', () => {
+  const { CameraGrid } = jest.requireActual('@/components/live-room');
+  const { StyleSheet } = jest.requireActual('react-native');
+  const people = (count: number) =>
+    Array.from({ length: count }, (_, i) => ({
+      participant: { identity: String(i), name: `P${i}`, isLocal: i === 0 },
+    }));
+
+  /** Renders the grid in a space of the given size, as the screen measures it. */
+  async function inSpace(count: number, width: number, height: number) {
+    await render(<CameraGrid tracks={people(count)} facing="user" />);
+    await fireEvent(screen.getByTestId('camera-grid'), 'layout', { nativeEvent: { layout: { width, height } } });
+    return screen.getAllByTestId('camera-tile').map((tile) => StyleSheet.flatten(tile.props.style));
+  }
+
+  test('with three people, two tiles to a row, each about half the width', async () => {
+    const tiles = await inSpace(3, 402, 800);
+
+    expect(tiles).toHaveLength(3);
+    for (const style of tiles) {
+      expect(style.width).toBeCloseTo((402 - 8 - 4) / 2);
+      expect(style.height).toBeCloseTo((style.width * 4) / 3);
+    }
+  });
+
+  // The admin can allow 8 guests: with the creator, 9 people. Two to a row ran
+  // off the screen and over the controls; three by three fits.
+  test('a full panel of nine fits in the space, three to a row, with nothing off screen', async () => {
+    const tiles = await inSpace(9, 402, 600);
+
+    expect(tiles).toHaveLength(9);
+    const { width, height } = tiles[0];
+    expect(width).toBeCloseTo((402 - 8 - 8) / 3);
+    expect(height * 3 + 4 * 2).toBeLessThanOrEqual(600);
+  });
+
+  test('when the height is what runs out, tiles shrink to fit it', async () => {
+    const tiles = await inSpace(6, 402, 300);
+
+    for (const style of tiles) {
+      expect(style.height * 2 + 4).toBeLessThanOrEqual(300);
+    }
+  });
+});
+
+// The stream panel puts the stream's chat in the room; everyone in it keeps
+// their own microphone and camera buttons.
+describe('LiveRoom', () => {
+  const { LiveRoom } = jest.requireActual('@/components/live-room');
+  const { Text } = jest.requireActual('react-native');
+
+  test('shows what the screen adds between the cameras and the buttons, and the buttons work', async () => {
+    await render(
+      <LiveRoom
+        serverUrl="wss://live.test"
+        token="t"
+        title="Panel"
+        onLeave={jest.fn()}
+        extra={<Text>the chat</Text>}
+      />,
+    );
+
+    expect(screen.getByText('the chat')).toBeTruthy();
+    await fireEvent.press(screen.getByRole('button', { name: 'Mute microphone' }));
+    expect(mockMic).toHaveBeenCalledWith(false);
+    await fireEvent.press(screen.getByRole('button', { name: 'Turn camera off' }));
+    expect(mockCam).toHaveBeenCalledWith(false);
+  });
+});
+
 describe('a circle live session', () => {
   test('the host going live starts the session and opens the room', async () => {
     mockParams = { session: '12', title: 'Week one', host: '1', start: '1' };

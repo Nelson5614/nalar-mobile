@@ -36,10 +36,14 @@ export function StreamChat({
   streamId,
   live,
   overlay = false,
+  latest = OVERLAY_COUNT,
 }: {
   streamId: number;
   live: boolean;
   overlay?: boolean;
+  // How many of the newest messages an overlay shows; the panel room has
+  // less space than the camera on the broadcast screen.
+  latest?: number;
 }) {
   const theme = useTheme();
   const { launch } = useSession();
@@ -91,7 +95,7 @@ export function StreamChat({
     }
   }
 
-  const shown = overlay ? (messages ?? []).slice(-OVERLAY_COUNT) : (messages ?? []);
+  const shown = overlay ? (messages ?? []).slice(-latest) : (messages ?? []);
   const ink = overlay ? styles.onCamera : undefined;
 
   return (

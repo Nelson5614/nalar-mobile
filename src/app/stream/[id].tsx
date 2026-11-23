@@ -6,6 +6,7 @@ import { ActivityIndicator, Alert, KeyboardAvoidingView, Platform, Pressable, St
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ChannelSubscribe } from '@/components/channel-subscribe';
+import { LiveRoom } from '@/components/live-room';
 import ProtectedVideo from '@/components/protected-video';
 import { StreamChat } from '@/components/stream-chat';
 import { ThemedText } from '@/components/themed-text';
@@ -45,6 +46,11 @@ export const POLL_MS = 10_000;
 // The signed playback token lives five minutes; it is renewed a minute early,
 // as the web player does, because a live manifest is fetched again and again.
 export const TOKEN_REFRESH_MS = 4 * 60 * 1000;
+// How often a viewer's place on the panel is checked; inside the server's limit.
+export const PANEL_POLL_MS = 5000;
+
+type FanPanel = { available: boolean; status: string | null; muted: boolean; seats_left: number };
+type PanelRoom = { token: string; livekit_host: string };
 
 const messageOf = (e: unknown) => (e instanceof ApiError ? e.message : 'Something went wrong. Please try again.');
 
@@ -147,6 +153,89 @@ export default function WatchStream() {
   const chatting =
     data && data.hasAccess && data.stream.status === 'live' && data.stream.chat_enabled !== false ? data : null;
 
+  // The panel (FEATURE_PLAN.md §14 decision 17): while a stream is live a
+  // viewer who can watch may ask to join the creator on camera.
+  const [fanPanel, setFanPanel] = useState<FanPanel | null>(null);
+  const [panelRoom, setPanelRoom] = useState<PanelRoom | null>(null);
+  const [panelError, setPanelError] = useState('');
+  const [panelTick, setPanelTick] = useState(0);
+  const watchingLive = Boolean(data?.hasAccess && status === 'live');
+  useEffect(() => {
+    if (!watchingLive || streamId === undefined) return;
+    let cancelled = false;
+    const pull = () =>
+      api
+        .get<{ data: FanPanel }>(`/api/v1/streams/${streamId}/panel`)
+        .then((result) => !cancelled && setFanPanel(result?.data ?? null))
+        // A missed check keeps what is shown; the next one tries again.
+        .catch(() => {});
+    pull();
+    const timer = setInterval(pull, PANEL_POLL_MS);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [watchingLive, streamId, panelTick]);
+
+  // Accepted: fetch the token to go on camera in the stream's room.
+  const accepted = fanPanel?.status === 'accepted';
+  useEffect(() => {
+    if (!accepted || panelRoom || streamId === undefined) return;
+    let cancelled = false;
+    api
+      .post<{ data: PanelRoom }>(`/api/v1/streams/${streamId}/panel/token`)
+      .then((result) => !cancelled && setPanelRoom(result.data))
+      .catch((e) => !cancelled && setPanelError(messageOf(e)));
+    return () => {
+      cancelled = true;
+    };
+  }, [accepted, panelRoom, streamId]);
+
+  async function askToJoin() {
+    setPanelError('');
+    try {
+      await api.post(`/api/v1/streams/${streamId}/panel`);
+    } catch (e) {
+      setPanelError(messageOf(e));
+    }
+    setPanelTick((tick) => tick + 1);
+  }
+
+  async function stepOff() {
+    setPanelError('');
+    setPanelRoom(null);
+    setFanPanel((current) => (current ? { ...current, status: 'left' } : current));
+    try {
+      await api.delete(`/api/v1/streams/${streamId}/panel`);
+    } catch (e) {
+      setPanelError(messageOf(e));
+    }
+    setPanelTick((tick) => tick + 1);
+  }
+
+  // On the panel: the stream's own room, with everyone on camera, in place of
+  // the delayed Mux picture.
+  if (data && accepted && panelRoom) {
+    return (
+      <>
+        <Stack.Screen options={{ headerShown: false }} />
+        <LiveRoom
+          serverUrl={panelRoom.livekit_host}
+          token={panelRoom.token}
+          title={data.stream.title}
+          subtitle={fanPanel?.muted ? 'The creator muted your microphone' : 'You’re on the panel'}
+          onLeave={stepOff}
+          // Guests keep reading and writing the stream's chat while on camera.
+          extra={
+            data.stream.chat_enabled !== false ? (
+              <StreamChat streamId={data.stream.id} live overlay latest={4} />
+            ) : undefined
+          }
+        />
+      </>
+    );
+  }
+
   // Like a TikTok live: the stream fills the phone, with the creator on top and
   // the chat over the bottom of the picture.
   return (
@@ -169,6 +258,9 @@ export default function WatchStream() {
             <SafeAreaView style={styles.overlayInner} pointerEvents="box-none">
               <TopBar data={loaded.data} />
               <View style={styles.spacer} pointerEvents="none" />
+              {watchingLive && fanPanel ? (
+                <PanelAsk panel={fanPanel} error={panelError} onAsk={askToJoin} onCancel={stepOff} />
+              ) : null}
               {chatting ? <StreamChat streamId={chatting.stream.id} live overlay /> : null}
             </SafeAreaView>
           </KeyboardAvoidingView>
@@ -180,6 +272,50 @@ export default function WatchStream() {
 
 // Opened straight from a link or a notification, there is no screen behind this one.
 const leave = () => (router.canGoBack() ? router.back() : router.replace('/'));
+
+/** Ask to join the creator on camera, take the request back, or see why not. */
+function PanelAsk({
+  panel,
+  error,
+  onAsk,
+  onCancel,
+}: {
+  panel: FanPanel;
+  error: string;
+  onAsk: () => void;
+  onCancel: () => void;
+}) {
+  if (panel.status === 'removed') {
+    return (
+      <ThemedText type="small" style={[styles.light, styles.panelNote]}>
+        The creator removed you from this panel.
+      </ThemedText>
+    );
+  }
+
+  const requested = panel.status === 'requested';
+  if (!requested && !panel.available) return null;
+
+  return (
+    <View style={styles.panelRow}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={requested ? 'Requested. Tap to cancel your request' : 'Ask to join the panel'}
+        onPress={requested ? onCancel : onAsk}
+        style={({ pressed }) => [styles.panelButton, pressed && { opacity: 0.7 }]}>
+        <SymbolView name={requested ? 'hourglass' : 'person.badge.plus'} tintColor="#fff" size={16} />
+        <ThemedText type="smallBold" style={styles.light}>
+          {requested ? 'Requested · Cancel' : 'Join panel'}
+        </ThemedText>
+      </Pressable>
+      {error ? (
+        <ThemedText type="small" style={[styles.light, styles.panelNote]}>
+          {error}
+        </ThemedText>
+      ) : null}
+    </View>
+  );
+}
 
 function Player({
   data,
@@ -359,6 +495,17 @@ function TopBar({ data }: { data: StreamWatch }) {
 const shadow = { textShadowColor: 'rgba(0,0,0,0.6)', textShadowRadius: 4 };
 
 const styles = StyleSheet.create({
+  panelRow: { paddingHorizontal: Spacing.three, gap: Spacing.one, alignItems: 'flex-start' },
+  panelButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.one,
+    minHeight: 36,
+    borderRadius: 18,
+    paddingHorizontal: Spacing.three,
+    backgroundColor: 'rgba(0,0,0,0.5)',
+  },
+  panelNote: { paddingHorizontal: Spacing.three },
   screen: { flex: 1, backgroundColor: '#000' },
   centred: { flex: 1, justifyContent: 'center', gap: Spacing.three, padding: Spacing.four },
   overlay: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 },

@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { Alert } from 'react-native';
 
-import WatchStream, { POLL_MS, TOKEN_REFRESH_MS } from '@/app/stream/[id]';
+import WatchStream, { PANEL_POLL_MS, POLL_MS, TOKEN_REFRESH_MS } from '@/app/stream/[id]';
 import { ApiError } from '@/lib/api';
 
 const mockGet = jest.fn();
@@ -13,11 +13,42 @@ const mockBack = jest.fn();
 const mockReplace = jest.fn();
 let mockCanGoBack = true;
 let mockBalance = 100;
+const mockDelete = jest.fn();
+// Where this viewer stands on the stream's panel; no panel unless a test opens one.
+let mockPanel: object = { available: false, status: null, muted: false, seats_left: 3 };
+
+// The panel room is the shared call screen (live-room has its own tests).
+jest.mock('@/components/live-room', () => {
+  const { Pressable, Text } = jest.requireActual('react-native');
+  return {
+    LiveRoom: ({
+      token,
+      subtitle,
+      onLeave,
+      extra,
+    }: {
+      token: string;
+      subtitle?: string;
+      onLeave: () => void;
+      extra?: React.ReactNode;
+    }) => (
+      <>
+        <Text>{`on the panel with ${token}`}</Text>
+        {subtitle ? <Text>{subtitle}</Text> : null}
+        {extra}
+        <Pressable accessibilityRole="button" accessibilityLabel="Leave" onPress={onLeave}>
+          <Text>leave</Text>
+        </Pressable>
+      </>
+    ),
+  };
+});
 
 jest.mock('@/lib/session', () => ({
   api: {
     get: (...args: unknown[]) => mockGet(...args),
     post: (...args: unknown[]) => mockPost(...args),
+    delete: (...args: unknown[]) => mockDelete(...args),
   },
   useSession: () => ({
     launch: {
@@ -123,6 +154,7 @@ function respond(...answers: object[]) {
   mockGet.mockImplementation(async (path: string) => {
     if (path === '/api/v1/streams/s41') return answers[Math.min(call++, answers.length - 1)];
     if (path === '/api/v1/streams/41/playback-token') return { playback_token: 'tok-2', expires_in: 300 };
+    if (path === '/api/v1/streams/41/panel') return { data: mockPanel };
     throw new Error(`unexpected ${path}`);
   });
 }
@@ -139,11 +171,92 @@ beforeEach(() => {
   jest.useRealTimers();
   mockBalance = 100;
   mockCanGoBack = true;
+  mockPanel = { available: false, status: null, muted: false, seats_left: 3 };
+  mockDelete.mockResolvedValue({});
   mockPost.mockResolvedValue({});
 });
 
 afterEach(() => {
   jest.useRealTimers();
+});
+
+// FEATURE_PLAN.md §14 decision 17: stay in the chat, or ask to join the creator on camera.
+describe('the stream panel', () => {
+  const open = (extra: object = {}) => ({ available: true, status: null, muted: false, seats_left: 3, ...extra });
+
+  test('a viewer asks to join, and can take the request back', async () => {
+    mockPanel = open();
+    respond(payload());
+    mockPost.mockImplementation(async (path: string) => {
+      if (path === '/api/v1/streams/41/panel') {
+        mockPanel = open({ status: 'requested' });
+        return { data: { status: 'requested' } };
+      }
+      return {};
+    });
+    await render(<WatchStream />);
+
+    await fireEvent.press(await screen.findByRole('button', { name: 'Ask to join the panel' }));
+    expect(mockPost).toHaveBeenCalledWith('/api/v1/streams/41/panel');
+
+    await fireEvent.press(await screen.findByRole('button', { name: 'Requested. Tap to cancel your request' }));
+    expect(mockDelete).toHaveBeenCalledWith('/api/v1/streams/41/panel');
+  });
+
+  test('once accepted, the viewer goes on camera in the stream’s room, and can leave', async () => {
+    jest.useFakeTimers();
+    mockPanel = open({ status: 'requested' });
+    respond(payload());
+    mockPost.mockImplementation(async (path: string) =>
+      path === '/api/v1/streams/41/panel/token'
+        ? { data: { token: 'panel-jwt', livekit_host: 'wss://live.test' } }
+        : {},
+    );
+    await render(<WatchStream />);
+    expect(await screen.findByRole('button', { name: 'Requested. Tap to cancel your request' })).toBeTruthy();
+
+    mockPanel = open({ status: 'accepted' });
+    await act(async () => {
+      jest.advanceTimersByTime(PANEL_POLL_MS);
+    });
+
+    expect(await screen.findByText('on the panel with panel-jwt')).toBeTruthy();
+    // On the panel, guests still read and write the stream's chat.
+    expect(screen.getByText('chat for 41 live=true overlay=true')).toBeTruthy();
+    expect(mockPost).toHaveBeenCalledWith('/api/v1/streams/41/panel/token');
+
+    mockPanel = open({ status: 'left' });
+    await fireEvent.press(screen.getByRole('button', { name: 'Leave' }));
+    expect(mockDelete).toHaveBeenCalledWith('/api/v1/streams/41/panel');
+    expect(await screen.findByText('full screen')).toBeTruthy();
+  });
+
+  test('a guest the creator muted is told so', async () => {
+    mockPanel = open({ status: 'accepted', muted: true });
+    respond(payload());
+    mockPost.mockResolvedValue({ data: { token: 'panel-jwt', livekit_host: 'wss://live.test' } });
+    await render(<WatchStream />);
+
+    expect(await screen.findByText('The creator muted your microphone')).toBeTruthy();
+  });
+
+  test('someone the creator removed is told, and cannot ask again', async () => {
+    mockPanel = open({ status: 'removed' });
+    respond(payload());
+    await render(<WatchStream />);
+
+    expect(await screen.findByText('The creator removed you from this panel.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Ask to join the panel' })).toBeNull();
+  });
+
+  test('with the panel closed, or on a replay, there is nothing to join', async () => {
+    mockPanel = open({ available: false });
+    respond(payload());
+    await render(<WatchStream />);
+
+    expect(await screen.findByText('full screen')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Ask to join the panel' })).toBeNull();
+  });
 });
 
 describe('watching a stream', () => {

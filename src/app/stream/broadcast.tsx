@@ -15,7 +15,8 @@ import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { Control, RoomMessage, useCameraFlip } from '@/components/live-room';
+import { CameraGrid, Control, RoomMessage, useCameraFlip } from '@/components/live-room';
+import { PanelSheet, type PanelState } from '@/components/panel-sheet';
 import { StreamChat } from '@/components/stream-chat';
 import { ThemedText } from '@/components/themed-text';
 import { ApiError } from '@/lib/api';
@@ -31,6 +32,8 @@ const leave = () => (router.canGoBack() ? router.back() : router.replace('/'));
 
 // How often to ask whether Mux has picked the stream up, and is still showing it.
 const POLL_MS = 3000;
+// How often to check who is asking to join the panel; inside the server's limit.
+const PANEL_POLL_MS = 5000;
 
 /**
  * Broadcasting from the phone camera. The camera opens as a preview in the
@@ -99,6 +102,29 @@ function Broadcast({ id, title, onEnded }: { id: string; title: string; onEnded:
   const ending = useRef(false);
 
   const camera = tracks.find((track) => track.participant.isLocal);
+  const [panel, setPanel] = useState<PanelState | null>(null);
+  const [panelShown, setPanelShown] = useState(false);
+  const [panelTick, setPanelTick] = useState(0);
+
+  // The panel (FEATURE_PLAN.md §14 decision 17): who is asking and who is on
+  // camera, checked every few seconds while on air and after each change.
+  useEffect(() => {
+    if (phase === 'preview') return;
+    let cancelled = false;
+    const pull = () =>
+      api
+        .get<{ data: PanelState }>(`/api/v1/creator/streams/${id}/panel`)
+        .then((result) => !cancelled && setPanel(result?.data?.requests ? result.data : null))
+        // A missed check keeps what is shown; the next one tries again.
+        .catch(() => {});
+    pull();
+    const timer = setInterval(pull, PANEL_POLL_MS);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [phase, id, panelTick]);
+  const asking = panel?.requests.length ?? 0;
 
   // Once on air, follow the stream's status: starting until Mux receives it,
   // then live, and a message if it ends some other way (the web, a dropout).
@@ -168,7 +194,12 @@ function Broadcast({ id, title, onEnded }: { id: string; title: string; onEnded:
 
   return (
     <View style={styles.fill}>
-      {camera && isTrackReference(camera) ? (
+      {tracks.length > 1 ? (
+        // Guests on the panel: everyone on camera, as the viewers see them.
+        <View style={styles.grid}>
+          <CameraGrid tracks={tracks} facing={facing} />
+        </View>
+      ) : camera && isTrackReference(camera) ? (
         <VideoTrack trackRef={camera} style={StyleSheet.absoluteFill} objectFit="cover" mirror={facing === 'user'} />
       ) : null}
 
@@ -241,8 +272,33 @@ function Broadcast({ id, title, onEnded }: { id: string; title: string; onEnded:
               </ThemedText>
             </Pressable>
           )}
+          {phase !== 'preview' && panel?.available ? (
+            <View>
+              <Control
+                label={asking ? `Panel, ${asking} asking to join` : 'Panel'}
+                symbol="person.2.fill"
+                onPress={() => setPanelShown(true)}
+              />
+              {asking ? (
+                <View style={styles.badge} pointerEvents="none">
+                  <ThemedText type="smallBold" style={styles.light}>
+                    {asking}
+                  </ThemedText>
+                </View>
+              ) : null}
+            </View>
+          ) : null}
           <Control label="Flip camera" symbol="arrow.triangle.2.circlepath.camera.fill" onPress={flip} />
         </View>
+        {panel ? (
+          <PanelSheet
+            visible={panelShown}
+            streamId={Number(id)}
+            panel={panel}
+            onChange={() => setPanelTick((tick) => tick + 1)}
+            onClose={() => setPanelShown(false)}
+          />
+        ) : null}
       </SafeAreaView>
     </View>
   );
@@ -287,4 +343,17 @@ const styles = StyleSheet.create({
   goLive: { backgroundColor: '#dc2626', paddingHorizontal: 28 },
   endButton: { backgroundColor: 'rgba(0,0,0,0.55)', borderWidth: 2, borderColor: '#dc2626', paddingHorizontal: 28 },
   pressed: { opacity: 0.7 },
+  grid: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, paddingTop: 100, paddingBottom: 110 },
+  badge: {
+    position: 'absolute',
+    top: -4,
+    right: -4,
+    minWidth: 20,
+    height: 20,
+    borderRadius: 10,
+    paddingHorizontal: 5,
+    backgroundColor: '#dc2626',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
 });

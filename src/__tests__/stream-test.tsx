@@ -12,6 +12,8 @@ const mockReplace = jest.fn();
 let mockParams: Record<string, string> = {};
 let mockState = 'connected';
 let mockCanGoBack = true;
+const creatorTrack = { participant: { identity: '6', name: 'Sarah Creator', isLocal: true } };
+let mockTracks: object[] = [creatorTrack];
 
 jest.mock('@/lib/session', () => ({
   api: {
@@ -41,7 +43,7 @@ jest.mock('@livekit/react-native', () => ({
   AudioSession: { startAudioSession: jest.fn(), stopAudioSession: jest.fn() },
   LiveKitRoom: ({ children }: { children: React.ReactNode }) => children,
   useConnectionState: () => mockState,
-  useTracks: () => [{ participant: { identity: '6', name: 'Sarah Creator', isLocal: true } }],
+  useTracks: () => mockTracks,
   useLocalParticipant: () => ({
     localParticipant: {
       setMicrophoneEnabled: jest.fn(),
@@ -60,6 +62,15 @@ jest.mock('livekit-client', () => ({
 }));
 
 // The chat has its own tests (stream-chat-test); here it only shows where it appears.
+// The panel sheet has its own tests (panel-sheet-test); here it only shows when it opens.
+jest.mock('@/components/panel-sheet', () => {
+  const { Text } = jest.requireActual('react-native');
+  return {
+    PanelSheet: ({ visible, streamId }: { visible: boolean; streamId: number }) =>
+      visible ? <Text>{`panel sheet for ${streamId}`}</Text> : null,
+  };
+});
+
 jest.mock('@/components/stream-chat', () => {
   const { Text } = jest.requireActual('react-native');
   return {
@@ -76,6 +87,7 @@ beforeEach(() => {
   mockParams = {};
   mockState = 'connected';
   mockCanGoBack = true;
+  mockTracks = [creatorTrack];
   mockGet.mockResolvedValue({ data: earnings });
 });
 
@@ -175,6 +187,35 @@ describe('broadcasting', () => {
     await fireEvent.press(goLive);
     expect(await screen.findByText('chat for 41 live=true overlay=true', {}, { timeout: 5000 })).toBeTruthy();
   }, 10000);
+
+  // FEATURE_PLAN.md §14 decision 17: viewers ask to join, the creator decides.
+  test('once live, the Panel button shows who is asking and opens the panel', async () => {
+    const asking = (id: number) => ({ id, status: 'requested', muted: false, user: { id, name: `Fan ${id}` } });
+    mockPost
+      .mockResolvedValueOnce({ data: { token: 'jwt', livekit_host: 'wss://live.test', room: 'stream-41' } })
+      .mockResolvedValueOnce({ data: { status: 'created' } });
+    mockGet.mockImplementation(async (path: string) =>
+      path === '/api/v1/creator/streams/41/panel'
+        ? { data: { open: true, available: true, max_guests: 3, requests: [asking(1), asking(2)], members: [] } }
+        : { data: { id: 41, status: 'live' } },
+    );
+    await render(<StreamBroadcast />);
+    await fireEvent.press(await screen.findByRole('button', { name: 'Go live' }));
+
+    const panel = await screen.findByRole('button', { name: 'Panel, 2 asking to join' }, { timeout: 5000 });
+    await fireEvent.press(panel);
+
+    expect(screen.getByText('panel sheet for 41')).toBeTruthy();
+  }, 10000);
+
+  test('guests on the panel appear on the creator’s screen beside them', async () => {
+    mockTracks = [creatorTrack, { participant: { identity: '9', name: 'Thabo Guest', isLocal: false } }];
+    mockPost.mockResolvedValueOnce({ data: { token: 'jwt', livekit_host: 'wss://live.test', room: 'stream-41' } });
+    await render(<StreamBroadcast />);
+
+    expect(await screen.findByText('Thabo Guest')).toBeTruthy();
+    expect(screen.getByText('Sarah Creator (you)')).toBeTruthy();
+  });
 
   test('going live puts the camera on air and shows LIVE once Mux sees it', async () => {
     mockPost

@@ -141,6 +141,15 @@ describe('<StreamChat />', () => {
     expect(mockLeave).toHaveBeenCalled();
   });
 
+  test('in the panel room the chat shows just the latest few', async () => {
+    mockGet.mockResolvedValue(history(...Array.from({ length: 12 }, (_, i) => msg(i + 1, `Message ${i + 1}`))));
+    await render(<StreamChat streamId={41} live overlay latest={4} />);
+
+    expect(await screen.findByText('Message 12')).toBeTruthy();
+    expect(screen.getByText('Message 9')).toBeTruthy();
+    expect(screen.queryByText('Message 8')).toBeNull();
+  });
+
   test('the creator’s overlay shows the latest messages over the camera', async () => {
     mockGet.mockResolvedValue(history(...Array.from({ length: 12 }, (_, i) => msg(i + 1, `Message ${i + 1}`))));
     await render(<StreamChat streamId={41} live overlay />);
