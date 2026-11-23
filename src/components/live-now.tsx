@@ -67,9 +67,21 @@ export function LiveNow({ refreshKey = 0 }: { refreshKey?: number }) {
 
   return (
     <View style={styles.section}>
-      <ThemedText type="smallBold" accessibilityRole="header">
-        Live now
-      </ThemedText>
+      <View style={styles.head}>
+        <ThemedText type="smallBold" accessibilityRole="header">
+          Live now
+        </ThemedText>
+        <Pressable
+          accessibilityRole="link"
+          accessibilityLabel="See all live streams"
+          hitSlop={8}
+          onPress={() => router.push('/streams')}
+          style={({ pressed }) => pressed && { opacity: 0.6 }}>
+          <ThemedText type="small" style={{ color: theme.primary }}>
+            See all
+          </ThemedText>
+        </Pressable>
+      </View>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.row}>
         {streams.map((stream) => {
           const thumbnail = thumbnailFor(stream);
@@ -106,6 +118,7 @@ export function LiveNow({ refreshKey = 0 }: { refreshKey?: number }) {
 
 const styles = StyleSheet.create({
   section: { gap: Spacing.two },
+  head: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   row: { gap: Spacing.three },
   card: { width: 220, gap: Spacing.half },
   thumb: { width: '100%', aspectRatio: 16 / 9, borderRadius: 12, overflow: 'hidden' },

@@ -55,6 +55,14 @@ describe('<LiveNow />', () => {
     expect(mockGet).toHaveBeenCalledWith('/api/v1/streams/discover?status=live&per_page=10');
   });
 
+  test('See all opens every live stream', async () => {
+    mockGet.mockResolvedValue(list(live(41)));
+    await render(<LiveNow />);
+
+    await fireEvent.press(await screen.findByRole('link', { name: 'See all live streams' }));
+    expect(mockPush).toHaveBeenCalledWith('/streams');
+  });
+
   test('tapping a stream opens it', async () => {
     mockGet.mockResolvedValue(list(live(41)));
     await render(<LiveNow />);
