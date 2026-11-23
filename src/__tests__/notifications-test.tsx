@@ -102,6 +102,10 @@ describe('<NotificationsList />', () => {
       { screen: 'creator', id: 'c6' },
       { pathname: '/creator/[id]', params: { id: 'c6' } },
     ],
+    [
+      { screen: 'stream', id: 's41' },
+      { pathname: '/stream/[id]', params: { id: 's41' } },
+    ],
     [{ screen: 'consultations', id: null }, '/consultations/mine'],
     [{ screen: 'library', id: null }, '/library'],
     [{ screen: 'dashboard', id: null }, '/studio'],

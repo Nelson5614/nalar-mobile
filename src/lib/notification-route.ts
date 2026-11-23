@@ -16,6 +16,8 @@ export function routeFor(target: AppNotification['target'] | undefined): Href | 
       return { pathname: '/watch/[id]', params: { id } };
     case 'conversation':
       return { pathname: '/conversation/[id]', params: { id } };
+    case 'stream':
+      return { pathname: '/stream/[id]', params: { id } };
     case 'circle':
       return { pathname: '/circle/[id]', params: { id } };
     case 'creator':
