@@ -1,0 +1,39 @@
+{
+  "project_info": {
+    "project_number": "265975212161",
+    "project_id": "primecircle-458708",
+    "storage_bucket": "primecircle-458708.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:265975212161:android:bb6f1cfbabc7d1ef964580",
+        "android_client_info": {
+          "package_name": "africa.nalar.app"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "265975212161-06ncf8o0t1ck2r4elulifureo4o942g0.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDjZI1opObKHA4kEk6LKbTXt4hdih9pkuQ"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "265975212161-06ncf8o0t1ck2r4elulifureo4o942g0.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
