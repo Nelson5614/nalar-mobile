@@ -14,6 +14,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { LiveNow } from '@/components/live-now';
 import { ThemedText } from '@/components/themed-text';
 import { Button, ErrorText } from '@/components/ui';
 import { CONTENT_CATEGORIES } from '@/constants/categories';
@@ -51,6 +52,8 @@ export default function Home() {
   const [loadingMore, setLoadingMore] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState('');
+  // Bumped by pull to refresh, so the Live now row reloads with the feed.
+  const [liveKey, setLiveKey] = useState(0);
   // Each first-page load takes a ticket; an answer for an older one (a
   // category tapped past) is dropped instead of replacing the newer feed.
   const ticket = useRef(0);
@@ -165,7 +168,16 @@ export default function Home() {
         renderItem={({ item }) => <FeedCard item={item} />}
         onEndReached={loadMore}
         onEndReachedThreshold={0.5}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => reload(setRefreshing)} />}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={() => {
+              setLiveKey((key) => key + 1);
+              reload(setRefreshing);
+            }}
+          />
+        }
+        ListHeaderComponent={<LiveNow refreshKey={liveKey} />}
         contentContainerStyle={styles.content}
         ListFooterComponent={loadingMore ? <ActivityIndicator /> : undefined}
         ListEmptyComponent={

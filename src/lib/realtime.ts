@@ -79,6 +79,21 @@ export function joinCircleThread(
 }
 
 /**
+ * Hears streams going live or ending, on the public channel the web feed's
+ * Live Now row uses. The server names the event with broadcastAs(), so the
+ * leading dot stops Echo prefixing App\Events (STREAM-48). The event is only a
+ * nudge to reload: the list itself, with its thumbnail tokens and access, comes
+ * from the server. Returns null when the server publishes no realtime key.
+ */
+export function watchLiveStreams(config: RealtimeConfig | undefined, onChange: () => void): (() => void) | null {
+  if (!config?.key || !config.host) return null;
+
+  connect(config).channel('streams').listen('.StreamStatusChanged', onChange);
+
+  return () => echo?.leave('streams');
+}
+
+/**
  * Joins a thread's private channel. Returns null when the server publishes no
  * realtime key, and the screen keeps polling instead.
  */

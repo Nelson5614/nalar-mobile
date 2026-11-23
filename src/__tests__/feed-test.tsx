@@ -14,6 +14,12 @@ jest.mock('expo-router', () => ({
   router: { push: (...args: unknown[]) => mockPush(...args) },
 }));
 
+// The Live now row has its own tests (live-now-test); here it only shows where it sits.
+jest.mock('@/components/live-now', () => {
+  const { Text } = jest.requireActual('react-native');
+  return { LiveNow: ({ refreshKey }: { refreshKey: number }) => <Text>{`Live now row ${refreshKey}`}</Text> };
+});
+
 const page = (data: object[], current = 1, last = 1) => ({ data, current_page: current, last_page: last });
 const video = (id: number, extra: object = {}) => ({
   id,
@@ -28,6 +34,17 @@ const video = (id: number, extra: object = {}) => ({
 beforeEach(() => jest.clearAllMocks());
 
 describe('<Home /> feed', () => {
+  test('who is live sits above the videos, and pulling to refresh reloads it too', async () => {
+    mockGet.mockResolvedValue(page([video(1)]));
+    await render(<Home />);
+
+    expect(await screen.findByText('Live now row 0')).toBeTruthy();
+    const feed = screen.getByTestId('feed');
+    await act(async () => feed.props.refreshControl.props.onRefresh());
+
+    expect(await screen.findByText('Live now row 1')).toBeTruthy();
+  });
+
   test('shows videos and leaves out items the app cannot open yet', async () => {
     mockGet.mockResolvedValue(
       page([video(1), { id: 9, type: 'poll', title: 'Pick one' }, video(2, { requires_payment: true })]),
