@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, StyleSheet, TextInput, View } from 'react-native';
 
+import { ChatBans } from '@/components/chat-bans';
 import { ThemedText } from '@/components/themed-text';
 import { ErrorText } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
@@ -18,6 +19,7 @@ const OVERLAY_COUNT = 8;
 const KEEP = 200;
 
 const messageOf = (e: unknown) => (e instanceof ApiError ? e.message : 'Something went wrong. Please try again.');
+const nameOf = (m: StreamChatMessage) => m.user?.name ?? 'Viewer';
 
 /** Adds messages by id, once each, oldest first. */
 function merge(current: StreamChatMessage[], incoming: StreamChatMessage[]) {
@@ -31,6 +33,8 @@ function merge(current: StreamChatMessage[], incoming: StreamChatMessage[]) {
  * channel. Under the player on the Watch screen, or over the camera on the
  * creator's broadcast screen (`overlay`). Writing is open only while live, as
  * the server allows; the server also filters and rate-limits every message.
+ * The creator and the stream's moderators can pin one message above the chat,
+ * highlight messages, remove them, ban their senders and lift those bans.
  */
 export function StreamChat({
   streamId,
@@ -49,17 +53,32 @@ export function StreamChat({
   const { launch } = useSession();
   const realtime = launch?.route === 'home' ? (launch.config.realtime as RealtimeConfig | undefined) : undefined;
   const [messages, setMessages] = useState<StreamChatMessage[] | null>(null);
+  // Kept apart from the list: the pinned message may be older than the
+  // latest messages loaded.
+  const [pinned, setPinned] = useState<StreamChatMessage | null>(null);
   const [viewers, setViewers] = useState<number | null>(null);
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
   const [error, setError] = useState('');
+  const [bansOpen, setBansOpen] = useState(false);
   // The server says who may moderate (the creator and the stream's moderators).
   const [canModerate, setCanModerate] = useState(false);
   const myId = launch?.route === 'home' ? (launch.me as { id?: number } | undefined)?.id : undefined;
 
+  /** A message as the server now has it. Pinning one unpins the last, server side. */
+  function take(message: StreamChatMessage) {
+    setMessages((current) => merge(current ?? [], [message]));
+    setPinned((current) => (message.is_pinned ? message : current?.id === message.id ? null : current));
+  }
+
+  function drop(id: number) {
+    setMessages((current) => (current ?? []).filter((m) => m.id !== id));
+    setPinned((current) => (current?.id === id ? null : current));
+  }
+
   useEffect(() => {
     let cancelled = false;
-    const fetchLatest = () =>
+    const fetchLatest = () => {
       api
         .get<{ messages: StreamChatMessage[]; can_moderate?: boolean }>(`/api/v1/streams/${streamId}/chat?limit=50`)
         .then((result) => {
@@ -69,11 +88,22 @@ export function StreamChat({
         })
         // A missed read keeps what is shown; the next one tries again.
         .catch(() => !cancelled && setMessages((current) => current ?? []));
+      api
+        .get<StreamChatMessage[]>(`/api/v1/streams/${streamId}/chat/pinned`)
+        .then((result) => !cancelled && setPinned(Array.isArray(result) && result.length ? result[0] : null))
+        .catch(() => {});
+    };
 
     fetchLatest();
     const leave = joinStreamChat(realtime, streamId, {
-      onMessage: (message) => setMessages((current) => merge(current ?? [], [message])),
-      onRemoved: (id) => setMessages((current) => (current ?? []).filter((m) => m.id !== id)),
+      onMessage: (message) => {
+        setMessages((current) => merge(current ?? [], [message]));
+        setPinned((current) => (message.is_pinned ? message : current?.id === message.id ? null : current));
+      },
+      onRemoved: (id) => {
+        setMessages((current) => (current ?? []).filter((m) => m.id !== id));
+        setPinned((current) => (current?.id === id ? null : current));
+      },
       onViewers: setViewers,
     });
     // A fresh read replaces the list, so messages the creator removed go too.
@@ -102,13 +132,15 @@ export function StreamChat({
     }
   }
 
-  async function moderate(m: StreamChatMessage, body: object) {
+  async function moderate(m: StreamChatMessage, body: { action: string; ban_duration?: string }) {
     setError('');
     try {
       await api.post(`/api/v1/streams/chat/${m.id}/moderate`, body);
-      // Removed for everyone through the channel too; gone here at once.
-      if ((body as { action: string }).action === 'delete') {
-        setMessages((current) => (current ?? []).filter((x) => x.id !== m.id));
+      // Each change reaches everyone through the channel too; here it shows at once.
+      if (body.action === 'delete') drop(m.id);
+      if (body.action === 'pin' || body.action === 'unpin') take({ ...m, is_pinned: body.action === 'pin' });
+      if (body.action === 'highlight' || body.action === 'unhighlight') {
+        take({ ...m, is_pinned: pinned?.id === m.id, is_highlighted: body.action === 'highlight' });
       }
     } catch (e) {
       setError(messageOf(e));
@@ -116,19 +148,69 @@ export function StreamChat({
   }
 
   function moderateMenu(m: StreamChatMessage) {
-    Alert.alert(m.user?.name ?? 'Viewer', m.message, [
+    const isPinned = pinned?.id === m.id;
+    const mine = m.user?.id === myId;
+    Alert.alert(nameOf(m), m.message, [
+      isPinned
+        ? { text: 'Unpin message', onPress: () => moderate(m, { action: 'unpin' }) }
+        : { text: 'Pin message', onPress: () => moderate(m, { action: 'pin' }) },
+      m.is_highlighted
+        ? { text: 'Remove highlight', onPress: () => moderate(m, { action: 'unhighlight' }) }
+        : { text: 'Highlight message', onPress: () => moderate(m, { action: 'highlight' }) },
       { text: 'Remove message', style: 'destructive', onPress: () => moderate(m, { action: 'delete' }) },
-      {
-        text: 'Ban from this chat',
-        style: 'destructive',
-        onPress: () => moderate(m, { action: 'ban_user', ban_duration: 'permanent' }),
-      },
+      // Banning yourself from your own chat is never what was meant.
+      ...(mine
+        ? []
+        : [
+            {
+              text: 'Ban from this chat',
+              style: 'destructive' as const,
+              onPress: () => moderate(m, { action: 'ban_user', ban_duration: 'permanent' }),
+            },
+          ]),
       { text: 'Cancel', style: 'cancel' },
+    ]);
+  }
+
+  function unpinMenu(m: StreamChatMessage) {
+    Alert.alert('Unpin this message?', m.message, [
+      { text: 'Keep it pinned', style: 'cancel' },
+      { text: 'Unpin', onPress: () => moderate(m, { action: 'unpin' }) },
     ]);
   }
 
   const shown = overlay ? (messages ?? []).slice(-latest) : (messages ?? []);
   const ink = overlay ? styles.onCamera : undefined;
+  const highlight = overlay ? styles.highlightOnCamera : [styles.highlight, { borderLeftColor: theme.primary }];
+
+  const bansButton = canModerate ? (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel="Banned from this chat"
+      hitSlop={8}
+      onPress={() => setBansOpen(true)}
+      style={({ pressed }) => pressed && { opacity: 0.6 }}>
+      <ThemedText type="smallBold" style={overlay ? ink : { color: theme.primary }}>
+        Bans
+      </ThemedText>
+    </Pressable>
+  ) : null;
+
+  const pinnedBody = pinned ? (
+    <View
+      testID="pinned-message"
+      style={[styles.pinned, overlay ? styles.pinnedOnCamera : { backgroundColor: theme.backgroundElement }]}>
+      <ThemedText type="smallBold" style={overlay ? styles.pinnedLabelOnCamera : { color: theme.primary }}>
+        Pinned
+      </ThemedText>
+      <ThemedText type="smallBold" style={ink} numberOfLines={1}>
+        {nameOf(pinned)}
+      </ThemedText>
+      <ThemedText type="small" style={ink} numberOfLines={3}>
+        {pinned.message}
+      </ThemedText>
+    </View>
+  ) : null;
 
   return (
     <View style={overlay ? styles.overlay : styles.panel}>
@@ -137,13 +219,31 @@ export function StreamChat({
           <ThemedText type="smallBold" accessibilityRole="header">
             Live chat
           </ThemedText>
-          {viewers !== null ? (
-            <ThemedText type="small" themeColor="textSecondary">{`${viewers} watching`}</ThemedText>
-          ) : null}
+          <View style={styles.headSide}>
+            {viewers !== null ? (
+              <ThemedText type="small" themeColor="textSecondary">{`${viewers} watching`}</ThemedText>
+            ) : null}
+            {bansButton}
+          </View>
         </View>
-      ) : viewers !== null ? (
-        <ThemedText type="smallBold" style={ink}>{`${viewers} watching`}</ThemedText>
+      ) : viewers !== null || canModerate ? (
+        <View style={styles.headSide}>
+          {viewers !== null ? <ThemedText type="smallBold" style={ink}>{`${viewers} watching`}</ThemedText> : null}
+          {bansButton}
+        </View>
       ) : null}
+
+      {pinned && canModerate ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`Pinned, ${nameOf(pinned)}: ${pinned.message}. Tap to unpin`}
+          onPress={() => unpinMenu(pinned)}
+          style={({ pressed }) => pressed && { opacity: 0.6 }}>
+          {pinnedBody}
+        </Pressable>
+      ) : (
+        pinnedBody
+      )}
 
       {messages === null ? (
         <ActivityIndicator color={overlay ? '#fff' : undefined} />
@@ -152,36 +252,41 @@ export function StreamChat({
           No messages yet. Say hello.
         </ThemedText>
       ) : (
-        shown.map((m) =>
-          m.is_system_message ? (
-            <ThemedText key={m.id} type="small" style={[styles.system, ink]}>
-              {m.message}
-            </ThemedText>
-          ) : canModerate && m.user?.id !== myId ? (
+        shown.map((m) => {
+          if (m.is_system_message) {
+            return (
+              <ThemedText key={m.id} type="small" style={[styles.system, ink]}>
+                {m.message}
+              </ThemedText>
+            );
+          }
+          const body = (
+            <>
+              <ThemedText type="smallBold" style={ink}>
+                {nameOf(m)}
+              </ThemedText>
+              <ThemedText type="small" style={ink}>
+                {m.message}
+              </ThemedText>
+            </>
+          );
+          const testID = m.is_highlighted ? `highlighted-${m.id}` : undefined;
+          return canModerate ? (
             <Pressable
               key={m.id}
+              testID={testID}
               accessibilityRole="button"
-              accessibilityLabel={`${m.user?.name ?? 'Viewer'}: ${m.message}. Tap to moderate`}
+              accessibilityLabel={`${nameOf(m)}: ${m.message}. Tap to moderate`}
               onPress={() => moderateMenu(m)}
-              style={({ pressed }) => [styles.line, pressed && { opacity: 0.6 }]}>
-              <ThemedText type="smallBold" style={ink}>
-                {m.user?.name ?? 'Viewer'}
-              </ThemedText>
-              <ThemedText type="small" style={ink}>
-                {m.message}
-              </ThemedText>
+              style={({ pressed }) => [styles.line, m.is_highlighted && highlight, pressed && { opacity: 0.6 }]}>
+              {body}
             </Pressable>
           ) : (
-            <View key={m.id} style={styles.line}>
-              <ThemedText type="smallBold" style={ink}>
-                {m.user?.name ?? 'Viewer'}
-              </ThemedText>
-              <ThemedText type="small" style={ink}>
-                {m.message}
-              </ThemedText>
+            <View key={m.id} testID={testID} style={[styles.line, m.is_highlighted && highlight]}>
+              {body}
             </View>
-          ),
-        )
+          );
+        })
       )}
 
       {error ? (
@@ -227,6 +332,8 @@ export function StreamChat({
           Chat opens while the stream is live.
         </ThemedText>
       )}
+
+      {canModerate ? <ChatBans visible={bansOpen} streamId={streamId} onClose={() => setBansOpen(false)} /> : null}
     </View>
   );
 }
@@ -235,7 +342,18 @@ const styles = StyleSheet.create({
   panel: { gap: Spacing.two },
   overlay: { gap: Spacing.one, paddingHorizontal: Spacing.three },
   head: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  headSide: { flexDirection: 'row', alignItems: 'center', gap: Spacing.three },
   line: { gap: 2 },
+  highlight: { borderLeftWidth: 3, paddingLeft: Spacing.two, paddingVertical: Spacing.one },
+  highlightOnCamera: {
+    backgroundColor: 'rgba(250,204,21,0.35)',
+    borderRadius: 8,
+    paddingHorizontal: Spacing.two,
+    paddingVertical: Spacing.one,
+  },
+  pinned: { borderRadius: 10, padding: Spacing.two, gap: 2 },
+  pinnedOnCamera: { backgroundColor: 'rgba(0,0,0,0.55)' },
+  pinnedLabelOnCamera: { color: '#facc15' },
   system: { fontStyle: 'italic' },
   onCamera: { color: '#fff', textShadowColor: 'rgba(0,0,0,0.75)', textShadowRadius: 4 },
   overlayError: { color: '#fecaca' },

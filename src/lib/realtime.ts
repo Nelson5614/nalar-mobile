@@ -97,6 +97,8 @@ export type StreamChatMessage = {
   id: number;
   message: string;
   is_system_message?: boolean;
+  is_pinned?: boolean;
+  is_highlighted?: boolean;
   user?: { id?: number | null; name?: string | null; profile_photo_url?: string | null } | null;
 };
 

@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, within } from '@testing-library/react-native';
 import { Alert } from 'react-native';
 
 import { CHAT_POLL_MS, StreamChat } from '@/components/stream-chat';
@@ -100,7 +100,7 @@ describe('<StreamChat /> moderation', () => {
     expect(screen.getByText('rude')).toBeTruthy();
   });
 
-  test('your own messages and the chat’s notices are not moderated', async () => {
+  test('your own messages can be pinned, but not banned, and the chat’s notices are left alone', async () => {
     mockGet.mockResolvedValue(
       moderating(
         msg(1, 'Thanks for coming', 'Sarah Creator', { user: { id: 6, name: 'Sarah Creator' } }),
@@ -109,8 +109,65 @@ describe('<StreamChat /> moderation', () => {
     );
     await render(<StreamChat streamId={41} live overlay />);
 
-    expect(await screen.findByText('Thanks for coming')).toBeTruthy();
-    expect(screen.queryByRole('button', { name: /Tap to moderate/ })).toBeNull();
+    await fireEvent.press(
+      await screen.findByRole('button', { name: 'Sarah Creator: Thanks for coming. Tap to moderate' }),
+    );
+    const options = (Alert.alert as jest.Mock).mock.calls[0][2].map((b: { text: string }) => b.text);
+    expect(options).toContain('Pin message');
+    expect(options).not.toContain('Ban from this chat');
+    expect(screen.getAllByRole('button', { name: /Tap to moderate/ })).toHaveLength(1);
+  });
+
+  test('the creator pins a message, and it shows above the chat', async () => {
+    mockGet.mockResolvedValue(moderating(msg(1, 'Welcome all')));
+    await render(<StreamChat streamId={41} live overlay />);
+
+    await fireEvent.press(await screen.findByRole('button', { name: 'Thabo Fan: Welcome all. Tap to moderate' }));
+    await choose('Pin message');
+
+    expect(mockPost).toHaveBeenCalledWith('/api/v1/streams/chat/1/moderate', { action: 'pin' });
+    expect(within(screen.getByTestId('pinned-message')).getByText('Welcome all')).toBeTruthy();
+  });
+
+  test('the creator unpins the pinned message', async () => {
+    const rules = msg(1, 'Read the rules', 'Thabo Fan', { is_pinned: true });
+    mockGet.mockImplementation(async (path: string) => (path.endsWith('/chat/pinned') ? [rules] : moderating(rules)));
+    await render(<StreamChat streamId={41} live overlay />);
+
+    await fireEvent.press(
+      await screen.findByRole('button', { name: 'Pinned, Thabo Fan: Read the rules. Tap to unpin' }),
+    );
+    await choose('Unpin');
+
+    expect(mockPost).toHaveBeenCalledWith('/api/v1/streams/chat/1/moderate', { action: 'unpin' });
+    expect(screen.queryByTestId('pinned-message')).toBeNull();
+  });
+
+  test('the creator highlights a message, and can take it off', async () => {
+    mockGet.mockResolvedValue(moderating(msg(1, 'Big news')));
+    await render(<StreamChat streamId={41} live overlay />);
+
+    await fireEvent.press(await screen.findByRole('button', { name: 'Thabo Fan: Big news. Tap to moderate' }));
+    await choose('Highlight message');
+    expect(mockPost).toHaveBeenCalledWith('/api/v1/streams/chat/1/moderate', { action: 'highlight' });
+    expect(screen.getByTestId('highlighted-1')).toBeTruthy();
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Thabo Fan: Big news. Tap to moderate' }));
+    await choose('Remove highlight');
+    expect(mockPost).toHaveBeenCalledWith('/api/v1/streams/chat/1/moderate', { action: 'unhighlight' });
+    expect(screen.queryByTestId('highlighted-1')).toBeNull();
+  });
+
+  test('the creator opens the list of who is banned', async () => {
+    mockGet.mockImplementation(async (path: string) =>
+      path.endsWith('/chat/banned') ? [] : moderating(msg(1, 'rude')),
+    );
+    await render(<StreamChat streamId={41} live overlay />);
+
+    await fireEvent.press(await screen.findByRole('button', { name: 'Banned from this chat' }));
+
+    expect(await screen.findByText('Nobody is banned from this chat.')).toBeTruthy();
+    expect(mockGet).toHaveBeenCalledWith('/api/v1/streams/41/chat/banned');
   });
 
   test('viewers cannot moderate', async () => {
@@ -118,6 +175,55 @@ describe('<StreamChat /> moderation', () => {
 
     expect(await screen.findByText('Hello from Maseru')).toBeTruthy();
     expect(screen.queryByRole('button', { name: /Tap to moderate/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Banned from this chat' })).toBeNull();
+  });
+});
+
+// What the creator pins sits above the chat, and highlights stand out, for
+// everyone, as the server broadcasts them.
+describe('<StreamChat /> pinned and highlighted', () => {
+  test('the pinned message shows on opening the chat', async () => {
+    const rules = msg(1, 'Read the rules', 'Sarah Creator', { is_pinned: true });
+    mockGet.mockImplementation(async (path: string) => (path.endsWith('/chat/pinned') ? [rules] : history(rules)));
+    await render(<StreamChat streamId={41} live />);
+
+    expect(await screen.findByTestId('pinned-message')).toBeTruthy();
+    expect(within(screen.getByTestId('pinned-message')).getByText('Read the rules')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Tap to unpin/ })).toBeNull();
+  });
+
+  test('a new pin arrives live and replaces the last one, and an unpin takes it down', async () => {
+    await render(<StreamChat streamId={41} live />);
+    await screen.findByText('Hello from Maseru');
+
+    await act(async () => mockEvents.onMessage(msg(1, 'Hello from Maseru', 'Thabo Fan', { is_pinned: true })));
+    expect(within(screen.getByTestId('pinned-message')).getByText('Hello from Maseru')).toBeTruthy();
+
+    await act(async () => mockEvents.onMessage(msg(5, 'Giveaway at 8', 'Sarah Creator', { is_pinned: true })));
+    expect(within(screen.getByTestId('pinned-message')).getByText('Giveaway at 8')).toBeTruthy();
+    expect(within(screen.getByTestId('pinned-message')).queryByText('Hello from Maseru')).toBeNull();
+
+    await act(async () => mockEvents.onMessage(msg(5, 'Giveaway at 8', 'Sarah Creator', { is_pinned: false })));
+    expect(screen.queryByTestId('pinned-message')).toBeNull();
+  });
+
+  test('a removed message that was pinned comes down too', async () => {
+    await render(<StreamChat streamId={41} live />);
+    await screen.findByText('Hello from Maseru');
+    await act(async () => mockEvents.onMessage(msg(1, 'Hello from Maseru', 'Thabo Fan', { is_pinned: true })));
+
+    await act(async () => mockEvents.onRemoved(1));
+
+    expect(screen.queryByTestId('pinned-message')).toBeNull();
+  });
+
+  test('a highlighted message stands out, live too', async () => {
+    await render(<StreamChat streamId={41} live />);
+    await screen.findByText('Hello from Maseru');
+
+    await act(async () => mockEvents.onMessage(msg(3, 'Big news', 'Sarah Creator', { is_highlighted: true })));
+
+    expect(screen.getByTestId('highlighted-3')).toBeTruthy();
   });
 });
 
@@ -197,9 +303,14 @@ describe('<StreamChat />', () => {
   test('without realtime on the server, new messages still arrive by checking', async () => {
     jest.useFakeTimers();
     mockRealtime = undefined;
-    mockGet
-      .mockResolvedValueOnce(history(msg(1, 'Hello from Maseru')))
-      .mockResolvedValueOnce(history(msg(1, 'Hello from Maseru'), msg(4, 'Still here')));
+    let reads = 0;
+    mockGet.mockImplementation(async (path: string) => {
+      if (path.endsWith('/chat/pinned')) return [];
+      reads += 1;
+      return reads === 1
+        ? history(msg(1, 'Hello from Maseru'))
+        : history(msg(1, 'Hello from Maseru'), msg(4, 'Still here'));
+    });
     await render(<StreamChat streamId={41} live />);
     expect(await screen.findByText('Hello from Maseru')).toBeTruthy();
 
