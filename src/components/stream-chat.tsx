@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, TextInput, View } from 'react-native';
+import { ActivityIndicator, Alert, Pressable, StyleSheet, TextInput, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
 import { ErrorText } from '@/components/ui';
@@ -53,13 +53,20 @@ export function StreamChat({
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
   const [error, setError] = useState('');
+  // The server says who may moderate (the creator and the stream's moderators).
+  const [canModerate, setCanModerate] = useState(false);
+  const myId = launch?.route === 'home' ? (launch.me as { id?: number } | undefined)?.id : undefined;
 
   useEffect(() => {
     let cancelled = false;
     const fetchLatest = () =>
       api
-        .get<{ messages: StreamChatMessage[] }>(`/api/v1/streams/${streamId}/chat?limit=50`)
-        .then((result) => !cancelled && setMessages(result.messages ?? []))
+        .get<{ messages: StreamChatMessage[]; can_moderate?: boolean }>(`/api/v1/streams/${streamId}/chat?limit=50`)
+        .then((result) => {
+          if (cancelled) return;
+          setMessages(result.messages ?? []);
+          setCanModerate(Boolean(result.can_moderate));
+        })
         // A missed read keeps what is shown; the next one tries again.
         .catch(() => !cancelled && setMessages((current) => current ?? []));
 
@@ -95,6 +102,31 @@ export function StreamChat({
     }
   }
 
+  async function moderate(m: StreamChatMessage, body: object) {
+    setError('');
+    try {
+      await api.post(`/api/v1/streams/chat/${m.id}/moderate`, body);
+      // Removed for everyone through the channel too; gone here at once.
+      if ((body as { action: string }).action === 'delete') {
+        setMessages((current) => (current ?? []).filter((x) => x.id !== m.id));
+      }
+    } catch (e) {
+      setError(messageOf(e));
+    }
+  }
+
+  function moderateMenu(m: StreamChatMessage) {
+    Alert.alert(m.user?.name ?? 'Viewer', m.message, [
+      { text: 'Remove message', style: 'destructive', onPress: () => moderate(m, { action: 'delete' }) },
+      {
+        text: 'Ban from this chat',
+        style: 'destructive',
+        onPress: () => moderate(m, { action: 'ban_user', ban_duration: 'permanent' }),
+      },
+      { text: 'Cancel', style: 'cancel' },
+    ]);
+  }
+
   const shown = overlay ? (messages ?? []).slice(-latest) : (messages ?? []);
   const ink = overlay ? styles.onCamera : undefined;
 
@@ -125,6 +157,20 @@ export function StreamChat({
             <ThemedText key={m.id} type="small" style={[styles.system, ink]}>
               {m.message}
             </ThemedText>
+          ) : canModerate && m.user?.id !== myId ? (
+            <Pressable
+              key={m.id}
+              accessibilityRole="button"
+              accessibilityLabel={`${m.user?.name ?? 'Viewer'}: ${m.message}. Tap to moderate`}
+              onPress={() => moderateMenu(m)}
+              style={({ pressed }) => [styles.line, pressed && { opacity: 0.6 }]}>
+              <ThemedText type="smallBold" style={ink}>
+                {m.user?.name ?? 'Viewer'}
+              </ThemedText>
+              <ThemedText type="small" style={ink}>
+                {m.message}
+              </ThemedText>
+            </Pressable>
           ) : (
             <View key={m.id} style={styles.line}>
               <ThemedText type="smallBold" style={ink}>

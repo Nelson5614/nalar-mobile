@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { Alert } from 'react-native';
 
 import { CHAT_POLL_MS, StreamChat } from '@/components/stream-chat';
 import { ApiError } from '@/lib/api';
@@ -14,7 +15,7 @@ jest.mock('@/lib/session', () => ({
     get: (...args: unknown[]) => mockGet(...args),
     post: (...args: unknown[]) => mockPost(...args),
   },
-  useSession: () => ({ launch: { route: 'home', config: { realtime: mockRealtime } } }),
+  useSession: () => ({ launch: { route: 'home', config: { realtime: mockRealtime }, me: { id: 6 } } }),
 }));
 
 jest.mock('@/lib/realtime', () => ({
@@ -43,6 +44,82 @@ beforeEach(() => {
 });
 
 afterEach(() => jest.useRealTimers());
+
+// The creator removes a message or bans its sender from the broadcast screen,
+// as on the web; the server decides who may (`can_moderate`).
+describe('<StreamChat /> moderation', () => {
+  const moderating = (...messages: object[]) => ({ messages, has_more: false, can_moderate: true });
+
+  async function choose(option: string) {
+    const calls = (Alert.alert as jest.Mock).mock.calls;
+    const buttons = calls[calls.length - 1][2] as { text: string; onPress?: () => void }[];
+    await act(async () => buttons.find((b) => b.text === option)?.onPress?.());
+  }
+
+  beforeEach(() => {
+    jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    mockPost.mockResolvedValue({ message: 'Moderation action applied successfully' });
+  });
+
+  test('the creator removes a message, and it goes at once', async () => {
+    mockGet.mockResolvedValue(moderating(msg(1, 'Buy cheap followers here')));
+    await render(<StreamChat streamId={41} live overlay />);
+
+    await fireEvent.press(
+      await screen.findByRole('button', { name: 'Thabo Fan: Buy cheap followers here. Tap to moderate' }),
+    );
+    await choose('Remove message');
+
+    expect(mockPost).toHaveBeenCalledWith('/api/v1/streams/chat/1/moderate', { action: 'delete' });
+    expect(screen.queryByText('Buy cheap followers here')).toBeNull();
+  });
+
+  test('the creator bans the sender from this stream’s chat', async () => {
+    mockGet.mockResolvedValue(moderating(msg(1, 'rude')));
+    await render(<StreamChat streamId={41} live overlay />);
+
+    await fireEvent.press(await screen.findByRole('button', { name: 'Thabo Fan: rude. Tap to moderate' }));
+    expect(Alert.alert).toHaveBeenCalledWith('Thabo Fan', 'rude', expect.any(Array));
+    await choose('Ban from this chat');
+
+    expect(mockPost).toHaveBeenCalledWith('/api/v1/streams/chat/1/moderate', {
+      action: 'ban_user',
+      ban_duration: 'permanent',
+    });
+  });
+
+  test('a refusal shows the server’s reason', async () => {
+    mockGet.mockResolvedValue(moderating(msg(1, 'rude')));
+    mockPost.mockRejectedValue(new ApiError(403, 'You do not have permission to moderate this chat'));
+    await render(<StreamChat streamId={41} live overlay />);
+
+    await fireEvent.press(await screen.findByRole('button', { name: 'Thabo Fan: rude. Tap to moderate' }));
+    await choose('Remove message');
+
+    expect(await screen.findByText('You do not have permission to moderate this chat')).toBeTruthy();
+    expect(screen.getByText('rude')).toBeTruthy();
+  });
+
+  test('your own messages and the chat’s notices are not moderated', async () => {
+    mockGet.mockResolvedValue(
+      moderating(
+        msg(1, 'Thanks for coming', 'Sarah Creator', { user: { id: 6, name: 'Sarah Creator' } }),
+        msg(2, 'Thabo has been banned from the chat', 'Sarah Creator', { is_system_message: true }),
+      ),
+    );
+    await render(<StreamChat streamId={41} live overlay />);
+
+    expect(await screen.findByText('Thanks for coming')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Tap to moderate/ })).toBeNull();
+  });
+
+  test('viewers cannot moderate', async () => {
+    await render(<StreamChat streamId={41} live overlay />);
+
+    expect(await screen.findByText('Hello from Maseru')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Tap to moderate/ })).toBeNull();
+  });
+});
 
 describe('<StreamChat />', () => {
   test('shows the recent messages with who wrote them', async () => {
