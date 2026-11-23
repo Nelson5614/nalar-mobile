@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
 import { BadgeIcon } from '@/components/badge-icon';
+import { ChannelSubscribe } from '@/components/channel-subscribe';
 import { CircleCard } from '@/components/circles';
 import { PhotoViewer } from '@/components/photo-viewer';
 import { ThemedText } from '@/components/themed-text';
@@ -124,7 +125,11 @@ export default function CreatorProfile() {
             {loaded.profile.is_me ? (
               <Button label="Edit profile" variant="secondary" onPress={() => router.push('/profile/edit')} />
             ) : (
-              <Button label="Message" variant="secondary" onPress={() => message(loaded.profile.id)} />
+              <>
+                <Button label="Message" variant="secondary" onPress={() => message(loaded.profile.id)} />
+                {/* Their paid channel subscription, when they offer one, as on the web profile. */}
+                <ChannelSubscribe creatorId={loaded.profile.id} creatorName={loaded.profile.name} />
+              </>
             )}
             {messageError ? <ErrorText>{messageError}</ErrorText> : null}
           </View>

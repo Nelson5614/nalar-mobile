@@ -65,6 +65,19 @@ jest.mock('@/components/protected-video', () => {
   };
 });
 
+// The subscribe control has its own tests (channel-subscribe-test); here a press stands for a
+// completed subscription, which calls onChange.
+jest.mock('@/components/channel-subscribe', () => {
+  const { Pressable, Text } = jest.requireActual('react-native');
+  return {
+    ChannelSubscribe: ({ onChange }: { onChange?: () => void }) => (
+      <Pressable accessibilityRole="button" accessibilityLabel="Subscribe (mock)" onPress={onChange}>
+        <Text>subscribe</Text>
+      </Pressable>
+    ),
+  };
+});
+
 // The chat has its own tests (stream-chat-test); here it only shows where it appears.
 jest.mock('@/components/stream-chat', () => {
   const { Text } = jest.requireActual('react-native');
@@ -261,15 +274,18 @@ describe('watching a stream', () => {
     expect(mockReload).not.toHaveBeenCalled();
   });
 
-  test('a subscribers stream says who can watch and opens the creator', async () => {
-    respond(
-      payload({ playbackId: null, hasAccess: false, needsSubscription: true }, { access_level: 'subscribers_only' }),
+  test('a subscribers stream offers the subscription right there, and plays once subscribed', async () => {
+    const gated = payload(
+      { playbackId: null, hasAccess: false, needsSubscription: true },
+      { access_level: 'subscribers_only' },
     );
+    respond(gated, payload({}, { access_level: 'subscribers_only' }));
     await render(<WatchStream />);
 
     expect(await screen.findByText('Only Sarah Creator’s channel subscribers can watch this stream.')).toBeTruthy();
-    await fireEvent.press(screen.getByRole('button', { name: 'See Sarah Creator’s channel' }));
-    expect(mockPush).toHaveBeenCalledWith({ pathname: '/creator/[id]', params: { id: '6' } });
+    await fireEvent.press(screen.getByRole('button', { name: 'Subscribe (mock)' }));
+
+    expect(await screen.findByText('full screen')).toBeTruthy();
   });
 
   test('a stream that has not started waits, then plays once the creator is live', async () => {

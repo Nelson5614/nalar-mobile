@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, KeyboardAvoidingView, Platform, Pressable, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { ChannelSubscribe } from '@/components/channel-subscribe';
 import ProtectedVideo from '@/components/protected-video';
 import { StreamChat } from '@/components/stream-chat';
 import { ThemedText } from '@/components/themed-text';
@@ -198,10 +199,8 @@ function Player({
   if (!data.hasAccess && data.needsSubscription) {
     return (
       <Panel message={`Only ${stream.creator.name}’s channel subscribers can watch this stream.`}>
-        <Button
-          label={`See ${stream.creator.name}’s channel`}
-          onPress={() => router.push({ pathname: '/creator/[id]', params: { id: String(stream.creator.id) } })}
-        />
+        {/* Subscribing here reloads the stream, which then plays. */}
+        <ChannelSubscribe creatorId={stream.creator.id} creatorName={stream.creator.name} onChange={onUnlocked} />
       </Panel>
     );
   }

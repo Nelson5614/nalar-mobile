@@ -22,6 +22,16 @@ jest.mock('expo-router', () => ({
   Stack: { Screen: () => null },
 }));
 
+// The subscribe control has its own tests (channel-subscribe-test); here it only shows where it appears.
+jest.mock('@/components/channel-subscribe', () => {
+  const { Text } = jest.requireActual('react-native');
+  return {
+    ChannelSubscribe: ({ creatorId, creatorName }: { creatorId: number; creatorName: string }) => (
+      <Text>{`subscribe to ${creatorName} (${creatorId})`}</Text>
+    ),
+  };
+});
+
 const video = (extra: object = {}) => ({
   id: 1,
   public_id: 'v1',
@@ -242,6 +252,21 @@ describe('<CreatorProfile />', () => {
 
     expect(mockPost).toHaveBeenCalledWith('/api/v1/conversations/start/6');
     expect(mockPush).toHaveBeenCalledWith({ pathname: '/conversation/[id]', params: { id: '12' } });
+  });
+
+  test('a fan can subscribe to the creator’s channel from their profile', async () => {
+    mockGet.mockResolvedValue(profile());
+    await render(<CreatorProfile />);
+
+    expect(await screen.findByText('subscribe to Sarah Creator (6)')).toBeTruthy();
+  });
+
+  test('your own profile offers no subscription to yourself', async () => {
+    mockGet.mockResolvedValue(profile({ is_me: true }));
+    await render(<CreatorProfile />);
+
+    expect(await screen.findByRole('button', { name: 'Edit profile' })).toBeTruthy();
+    expect(screen.queryByText(/subscribe to/)).toBeNull();
   });
 
   test('your own profile has Edit profile instead of a message button', async () => {
