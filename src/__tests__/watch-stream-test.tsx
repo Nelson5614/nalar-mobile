@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, within } from '@testing-library/react-native';
 import { Alert } from 'react-native';
 
 import WatchStream, { PANEL_POLL_MS, POLL_MS, TOKEN_REFRESH_MS, WATCH_REPORT_MS } from '@/app/stream/[id]';
@@ -13,6 +13,7 @@ const mockBack = jest.fn();
 const mockReplace = jest.fn();
 let mockCanGoBack = true;
 let mockBalance = 100;
+let mockMeId = 2;
 const mockDelete = jest.fn();
 // Where this viewer stands on the stream's panel; no panel unless a test opens one.
 let mockPanel: object = { available: false, status: null, muted: false, seats_left: 3 };
@@ -26,14 +27,17 @@ jest.mock('@/components/live-room', () => {
       subtitle,
       onLeave,
       extra,
+      startWithCamera,
     }: {
       token: string;
       subtitle?: string;
       onLeave: () => void;
       extra?: React.ReactNode;
+      startWithCamera?: boolean;
     }) => (
       <>
         <Text>{`on the panel with ${token}`}</Text>
+        {startWithCamera === false ? <Text>camera off at start</Text> : null}
         {subtitle ? <Text>{subtitle}</Text> : null}
         {extra}
         <Pressable accessibilityRole="button" accessibilityLabel="Leave" onPress={onLeave}>
@@ -54,7 +58,7 @@ jest.mock('@/lib/session', () => ({
     launch: {
       route: 'home',
       config: { top_up: { url: 'http://nalar.test/credits', link_enabled: { ios: true, android: true } } },
-      me: { id: 2, name: 'John Fan', watermark_tag: 'E7A8-9D0A', credit_balance: mockBalance },
+      me: { id: mockMeId, name: 'John Fan', watermark_tag: 'E7A8-9D0A', credit_balance: mockBalance },
     },
     reload: (...args: unknown[]) => mockReload(...args),
   }),
@@ -170,6 +174,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   jest.useRealTimers();
   mockBalance = 100;
+  mockMeId = 2;
   mockCanGoBack = true;
   mockPanel = { available: false, status: null, muted: false, seats_left: 3 };
   mockDelete.mockResolvedValue({});
@@ -249,6 +254,18 @@ describe('watch time', () => {
 describe('the stream panel', () => {
   const open = (extra: object = {}) => ({ available: true, status: null, muted: false, seats_left: 3, ...extra });
 
+  // Signed in as the creator, the app offered Join panel on their own stream and
+  // the server answered "You’re already on your own panel".
+  test('the creator watching their own stream is not offered the panel', async () => {
+    mockMeId = 6;
+    mockPanel = open();
+    respond(payload());
+    await render(<WatchStream />);
+
+    expect(await screen.findByText('full screen')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Ask to join the panel' })).toBeNull();
+  });
+
   test('a viewer asks to join, and can take the request back', async () => {
     mockPanel = open();
     respond(payload());
@@ -286,6 +303,8 @@ describe('the stream panel', () => {
     });
 
     expect(await screen.findByText('on the panel with panel-jwt')).toBeTruthy();
+    // The owner: cameras start off; a guest turns theirs on when ready.
+    expect(screen.getByText('camera off at start')).toBeTruthy();
     // On the panel, guests still read and write the stream's chat.
     expect(screen.getByText('chat for 41 live=true overlay=true')).toBeTruthy();
     expect(mockPost).toHaveBeenCalledWith('/api/v1/streams/41/panel/token');
@@ -332,6 +351,16 @@ describe('watching a stream', () => {
 
     expect(await screen.findByText('full screen')).toBeTruthy();
     expect(screen.getByText('chat for 41 live=true overlay=true')).toBeTruthy();
+  });
+
+  // On Android the keyboard covered the chat box: the window does not shrink
+  // for it, so the chat must sit inside what lifts it.
+  test('the chat rises above the keyboard', async () => {
+    respond(payload());
+    await render(<WatchStream />);
+
+    const lift = await screen.findByTestId('keyboard-lift');
+    expect(within(lift).getByText('chat for 41 live=true overlay=true')).toBeTruthy();
   });
 
   test('a replay has no chat', async () => {
@@ -539,6 +568,32 @@ describe('watching a stream', () => {
 
     expect(screen.getByText('LIVE')).toBeTruthy();
     expect(screen.getByText('chat for 41 live=true overlay=true')).toBeTruthy();
+  });
+
+  // The creator turned chat off and the fans kept the box to type in: a check
+  // only took over when the status changed (a new token restarts the player),
+  // so a chat switch on a stream still live was dropped.
+  test('when the creator turns chat off, the fan loses the chat at the next check, and gets it back', async () => {
+    jest.useFakeTimers();
+    respond(
+      payload({ playbackToken: 'tok-1' }),
+      payload({ playbackToken: 'tok-2' }, { chat_enabled: false }),
+      payload({ playbackToken: 'tok-3' }, { chat_enabled: true }),
+    );
+    await render(<WatchStream />);
+    expect(await screen.findByText('chat for 41 live=true overlay=true')).toBeTruthy();
+
+    await act(async () => {
+      jest.advanceTimersByTime(POLL_MS);
+    });
+    expect(screen.queryByText(/chat for 41/)).toBeNull();
+    // The video carries on: the stream was not reloaded for a chat switch.
+    expect(screen.getByText('LIVE')).toBeTruthy();
+
+    await act(async () => {
+      jest.advanceTimersByTime(POLL_MS);
+    });
+    expect(await screen.findByText('chat for 41 live=true overlay=true')).toBeTruthy();
   });
 
   test('an ended stream plays its replay', async () => {

@@ -1,24 +1,14 @@
 import { setAudioModeAsync, useAudioPlayer, useAudioPlayerStatus } from 'expo-audio';
 import { Image } from 'expo-image';
-import { SymbolView, type SymbolViewProps } from 'expo-symbols';
+import { SymbolView, type IconName } from '@/components/icon';
 import * as WebBrowser from 'expo-web-browser';
 import { createContext, useContext, useState } from 'react';
-import {
-  ActivityIndicator,
-  FlatList,
-  KeyboardAvoidingView,
-  Modal,
-  Platform,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  TextInput,
-  View,
-} from 'react-native';
+import { ActivityIndicator, FlatList, Modal, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import emojiData from 'rn-emoji-keyboard/lib/commonjs/assets/emojis.json';
 
 import { ThemedText } from '@/components/themed-text';
+import { KeyboardLift } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { freshLink } from '@/lib/chat-media';
@@ -41,7 +31,7 @@ type EmojiEntry = { emoji: string; name: string; keywords?: string[] };
 // Category order and icons for the sheet's tabs. The data is the full Unicode
 // set that ships with rn-emoji-keyboard; its own picker calls an API React
 // Native has removed, so the sheet is drawn here.
-const EMOJI_TABS: { key: string; label: string; icon: SymbolViewProps['name'] }[] = [
+const EMOJI_TABS: { key: string; label: string; icon: IconName }[] = [
   { key: 'smileys_emotion', label: 'Smileys', icon: 'face.smiling' },
   { key: 'people_body', label: 'People', icon: 'person.2' },
   { key: 'animals_nature', label: 'Animals and nature', icon: 'leaf' },
@@ -89,12 +79,12 @@ export function EmojiSheet({
   }
 
   const tabs = recent.length
-    ? [{ key: 'recent', label: 'Recently used', icon: 'clock' as SymbolViewProps['name'] }, ...EMOJI_TABS]
+    ? [{ key: 'recent', label: 'Recently used', icon: 'clock' as IconName }, ...EMOJI_TABS]
     : EMOJI_TABS;
 
   return (
     <Modal visible={open} transparent animationType="slide" onRequestClose={onClose}>
-      <KeyboardAvoidingView style={styles.fill} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      <KeyboardLift style={styles.fill}>
         <Pressable accessibilityLabel="Close emoji" style={styles.emojiBackdrop} onPress={onClose} />
         <SafeAreaView edges={['bottom']} style={[styles.emojiSheet, { backgroundColor: theme.background }]}>
           <View style={styles.emojiHeader}>
@@ -151,7 +141,7 @@ export function EmojiSheet({
             }
           />
         </SafeAreaView>
-      </KeyboardAvoidingView>
+      </KeyboardLift>
     </Modal>
   );
 }

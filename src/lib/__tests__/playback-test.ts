@@ -30,6 +30,30 @@ describe('streamUrl', () => {
   });
 });
 
+// MEDIA-14: the viewer picks a quality. Mux caps a free stream by its link,
+// and a signed one only by its token, so a paid video asks for a new token.
+describe('a chosen quality', () => {
+  test('caps a free video by its link, and Auto leaves it adaptive', async () => {
+    const { api } = apiReturning(null);
+
+    await expect(resolvePlayback(api, media(), '480p')).resolves.toMatchObject({
+      url: 'https://stream.mux.com/pb-1.m3u8?max_resolution=480p',
+    });
+    await expect(resolvePlayback(api, media(), 'auto')).resolves.toMatchObject({
+      url: 'https://stream.mux.com/pb-1.m3u8',
+    });
+  });
+
+  test('a paid video asks for a token carrying the quality', async () => {
+    const { api, get } = apiReturning({ playback_token: 'tok-720', drm_token: null, expires_in: 300 });
+
+    await expect(
+      resolvePlayback(api, media({ requires_payment: true, is_unlocked: true }), '720p'),
+    ).resolves.toMatchObject({ url: 'https://stream.mux.com/pb-1.m3u8?token=tok-720' });
+    expect(get).toHaveBeenCalledWith('/api/v1/media/4/playback-token?max_resolution=720p');
+  });
+});
+
 describe('resolvePlayback', () => {
   test('a free video plays straight from its playback id, unprotected', async () => {
     const { api, get } = apiReturning(null);
@@ -56,7 +80,9 @@ describe('resolvePlayback', () => {
   test('the creator watches their own paid video the same way', async () => {
     const { api } = apiReturning({ playback_token: 'tok-9' });
 
-    await expect(resolvePlayback(api, media({ requires_payment: true, viewer_is_creator: true }))).resolves.toMatchObject({
+    await expect(
+      resolvePlayback(api, media({ requires_payment: true, viewer_is_creator: true })),
+    ).resolves.toMatchObject({
       kind: 'play',
       protect: true,
     });
@@ -82,7 +108,9 @@ describe('resolvePlayback', () => {
   });
 
   test('the server refusing a token because the video is not ready passes its message on', async () => {
-    const { api } = apiReturning(new ApiError(409, 'This video is still being prepared. Please try again in a few minutes.'));
+    const { api } = apiReturning(
+      new ApiError(409, 'This video is still being prepared. Please try again in a few minutes.'),
+    );
 
     await expect(resolvePlayback(api, media({ requires_payment: true, is_unlocked: true }))).resolves.toEqual({
       kind: 'preparing',

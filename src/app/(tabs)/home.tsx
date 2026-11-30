@@ -1,6 +1,6 @@
 import { Image } from 'expo-image';
 import { router } from 'expo-router';
-import { SymbolView, type SFSymbol } from 'expo-symbols';
+import { SymbolView, type IconName } from '@/components/icon';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
@@ -201,7 +201,7 @@ export default function Home() {
   );
 }
 
-function HeaderIcon({ label, symbol, onPress }: { label: string; symbol: SFSymbol; onPress: () => void }) {
+function HeaderIcon({ label, symbol, onPress }: { label: string; symbol: IconName; onPress: () => void }) {
   const theme = useTheme();
 
   return (

@@ -1,19 +1,28 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
-import { Alert } from 'react-native';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react-native';
+import { Alert, StyleSheet } from 'react-native';
 
 import CircleLive from '@/app/circle/live';
-import ConsultationRoom from '@/app/consultations/room';
+import ConsultationRoomScreen from '@/app/consultations/room';
+import { CallProvider } from '@/components/call';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { ApiError } from '@/lib/api';
 
 const mockGet = jest.fn();
 const mockPost = jest.fn();
 const mockBack = jest.fn();
+const mockReplace = jest.fn();
 const mockMic = jest.fn();
 const mockCam = jest.fn();
 let mockParams: Record<string, string> = {};
 let mockState = 'connected';
 let mockTracks: { participant: { identity: string; name: string; isLocal: boolean } }[] = [];
 let mockMicOn = true;
+const mockCamerasOff = new Set<string>();
+const mockMicsOff = new Set<string>();
+let mockScreens: { participant: { identity: string; name: string; isLocal: boolean }; source: string }[] = [];
+const mockSend = jest.fn();
+let mockOnData: ((message: { payload: Uint8Array; from?: { identity: string } }) => void) | undefined;
+const mockSpeaking = new Set<string>();
 
 jest.mock('@/lib/session', () => ({
   api: {
@@ -24,7 +33,11 @@ jest.mock('@/lib/session', () => ({
 
 jest.mock('expo-router', () => ({
   useLocalSearchParams: () => mockParams,
-  router: { back: (...args: unknown[]) => mockBack(...args), push: jest.fn() },
+  router: {
+    back: (...args: unknown[]) => mockBack(...args),
+    push: jest.fn(),
+    replace: (...args: unknown[]) => mockReplace(...args),
+  },
   Stack: { Screen: () => null },
 }));
 
@@ -34,7 +47,12 @@ jest.mock('@livekit/react-native', () => ({
   AudioSession: { startAudioSession: jest.fn(), stopAudioSession: jest.fn() },
   LiveKitRoom: ({ children }: { children: React.ReactNode }) => children,
   useConnectionState: () => mockState,
-  useTracks: () => mockTracks,
+  useTracks: (sources: unknown[]) => (sources[0] === 'screen_share' ? mockScreens : mockTracks),
+  // The web's raise-hand messages travel on LiveKit's data channel.
+  useDataChannel: (onMessage: typeof mockOnData) => {
+    mockOnData = onMessage;
+    return { send: mockSend, isSending: false };
+  },
   useLocalParticipant: () => ({
     localParticipant: {
       setMicrophoneEnabled: mockMic,
@@ -45,10 +63,16 @@ jest.mock('@livekit/react-native', () => ({
     isCameraEnabled: true,
   }),
   isTrackReference: () => true,
+  // LiveKit's own mute signal, per tile; a test switches a camera off by name.
+  useIsMuted: (track: { participant: { identity: string }; source?: string; publication?: { isMuted?: boolean } }) =>
+    track.source === 'microphone'
+      ? mockMicsOff.has(track.participant.identity)
+      : Boolean(track.publication?.isMuted) || mockCamerasOff.has(track.participant.identity),
+  useIsSpeaking: (participant: { identity: string }) => mockSpeaking.has(participant.identity),
   VideoTrack: () => null,
 }));
 jest.mock('livekit-client', () => ({
-  Track: { Source: { Camera: 'camera' } },
+  Track: { Source: { Camera: 'camera', Microphone: 'microphone', ScreenShare: 'screen_share' } },
   ConnectionState: { Connected: 'connected', Connecting: 'connecting', Reconnecting: 'reconnecting' },
 }));
 
@@ -56,6 +80,11 @@ const roomData = { token: 'jwt', livekit_host: 'wss://live.test' };
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockCamerasOff.clear();
+  mockMicsOff.clear();
+  mockScreens = [];
+  mockOnData = undefined;
+  mockSpeaking.clear();
   mockState = 'connected';
   mockMicOn = true;
   mockTracks = [
@@ -82,6 +111,102 @@ describe('CameraGrid', () => {
     await fireEvent(screen.getByTestId('camera-grid'), 'layout', { nativeEvent: { layout: { width, height } } });
     return screen.getAllByTestId('camera-tile').map((tile) => StyleSheet.flatten(tile.props.style));
   }
+
+  // With a camera off, the owner asked for the person's profile picture.
+  // The server puts it in each person's room pass as `metadata.avatar`.
+  test('a camera that is off shows that person’s profile picture', async () => {
+    const tracks = [
+      { participant: { identity: '6', name: 'Sarah Creator', isLocal: true } },
+      {
+        participant: {
+          identity: '9',
+          name: 'Thabo Fan',
+          isLocal: false,
+          metadata: JSON.stringify({ avatar: 'https://cdn.nalar.africa/thabo.jpg' }),
+        },
+        publication: { isMuted: true },
+      },
+    ];
+    await render(<CameraGrid tracks={tracks} facing="user" />);
+
+    expect(screen.getByTestId('avatar-photo-Thabo Fan').props.source).toEqual([
+      expect.objectContaining({ uri: 'https://cdn.nalar.africa/thabo.jpg' }),
+    ]);
+    expect(screen.queryByTestId('avatar-photo-Sarah Creator')).toBeNull();
+  });
+
+  // Switching a camera off froze its last frame: the tile read the track once
+  // and never heard it go off. Each tile now asks LiveKit, which tells it.
+  test('a camera switched off shows the picture, not its last frame', async () => {
+    mockCamerasOff.add('9');
+    await render(
+      <CameraGrid
+        tracks={[
+          {
+            participant: {
+              identity: '9',
+              name: 'Thabo Fan',
+              isLocal: false,
+              metadata: JSON.stringify({ avatar: 'https://cdn.nalar.africa/thabo.jpg' }),
+            },
+            publication: {},
+          },
+        ]}
+        facing="user"
+      />,
+    );
+
+    expect(screen.getByTestId('avatar-photo-Thabo Fan')).toBeTruthy();
+  });
+
+  // The owner: each tile shows whether that person is muted, and when they
+  // are not, rings that pulse while they speak.
+  test('a muted person’s tile shows the muted microphone, and no rings', async () => {
+    mockMicsOff.add('9');
+    mockSpeaking.add('9');
+    await render(
+      <CameraGrid
+        tracks={people(2).map((t, i) =>
+          i ? { ...t, participant: { ...t.participant, identity: '9', name: 'Thabo Fan' } } : t,
+        )}
+        facing="user"
+      />,
+    );
+
+    expect(screen.getByLabelText('Thabo Fan is muted')).toBeTruthy();
+    expect(screen.queryByTestId('speaking-9')).toBeNull();
+  });
+
+  test('a person speaking with the microphone on gets the rings, and no muted icon', async () => {
+    mockSpeaking.add('9');
+    await render(
+      <CameraGrid tracks={[{ participant: { identity: '9', name: 'Thabo Fan', isLocal: false } }]} facing="user" />,
+    );
+
+    expect(screen.getByTestId('speaking-9')).toBeTruthy();
+    expect(screen.getByLabelText('Thabo Fan is speaking')).toBeTruthy();
+    expect(screen.queryByLabelText('Thabo Fan is muted')).toBeNull();
+  });
+
+  test('a quiet person with the microphone on shows neither', async () => {
+    await render(
+      <CameraGrid tracks={[{ participant: { identity: '9', name: 'Thabo Fan', isLocal: false } }]} facing="user" />,
+    );
+
+    expect(screen.queryByTestId('speaking-9')).toBeNull();
+    expect(screen.queryByLabelText('Thabo Fan is muted')).toBeNull();
+  });
+
+  test('a camera that is off with no picture shows the person’s initials', async () => {
+    await render(
+      <CameraGrid
+        tracks={[{ participant: { identity: '9', name: 'Thabo Fan', isLocal: false }, publication: { isMuted: true } }]}
+        facing="user"
+      />,
+    );
+
+    expect(screen.getByText('TF')).toBeTruthy();
+  });
 
   test('with three people, two tiles to a row, each about half the width', async () => {
     const tiles = await inSpace(3, 402, 800);
@@ -135,6 +260,114 @@ describe('LiveRoom', () => {
     expect(mockMic).toHaveBeenCalledWith(false);
     await fireEvent.press(screen.getByRole('button', { name: 'Turn camera off' }));
     expect(mockCam).toHaveBeenCalledWith(false);
+  });
+
+  // The owner: with chat, the screen splits in half, the panel above and the
+  // chat below, rather than the chat crowding over the cameras.
+  test('with chat, the cameras sit above the chat and take the room it leaves', async () => {
+    await render(
+      <LiveRoom
+        serverUrl="wss://live.test"
+        token="t"
+        title="Panel"
+        onLeave={jest.fn()}
+        extra={<Text>the chat</Text>}
+      />,
+    );
+
+    const cameras = StyleSheet.flatten(screen.getByTestId('room-cameras').props.style);
+    const chat = StyleSheet.flatten(screen.getByTestId('room-chat').props.style);
+    // The cameras take what the chat leaves: all of it until the first message
+    // (the chat sizes itself, see stream-chat-test).
+    expect(cameras.flex).toBe(1);
+    expect(chat.flex).toBeUndefined();
+    expect(within(screen.getByTestId('room-chat')).getByText('the chat')).toBeTruthy();
+    expect(within(screen.getByTestId('room-cameras')).getAllByTestId('camera-tile')).toHaveLength(2);
+  });
+
+  test('without chat, the cameras have the whole room', async () => {
+    await render(<LiveRoom serverUrl="wss://live.test" token="t" title="Circle" onLeave={jest.fn()} />);
+
+    expect(screen.queryByTestId('room-chat')).toBeNull();
+    expect(screen.getAllByTestId('camera-tile')).toHaveLength(2);
+  });
+});
+
+// The web call's tools (Circles/LiveRoom.vue): a shared screen, raised hands
+// and who is in the call. Phone and browser share one room, so each must
+// understand the other.
+describe('the call tools', () => {
+  const { LiveRoom } = jest.requireActual('@/components/live-room');
+  const bytes = (text: string) => Uint8Array.from(text, (c) => c.charCodeAt(0));
+  const text = (data: Uint8Array) => String.fromCharCode(...data);
+  const renderRoom = () =>
+    render(<LiveRoom serverUrl="wss://live.test" token="t" title="Portfolio review" onLeave={jest.fn()} />);
+
+  test('a screen someone shares from the web shows large, with the cameras in a strip', async () => {
+    mockScreens = [{ participant: { identity: '6', name: 'Sarah Creator', isLocal: false }, source: 'screen_share' }];
+    await renderRoom();
+
+    expect(screen.getByTestId('shared-screen')).toBeTruthy();
+    expect(screen.getByText('Sarah Creator is sharing their screen')).toBeTruthy();
+    expect(screen.getByTestId('camera-strip')).toBeTruthy();
+    expect(screen.getAllByTestId('camera-tile')).toHaveLength(2);
+  });
+
+  test('with no screen shared, the cameras have the room', async () => {
+    await renderRoom();
+
+    expect(screen.queryByTestId('shared-screen')).toBeNull();
+    expect(screen.getByTestId('camera-grid')).toBeTruthy();
+  });
+
+  test('raising a hand sends the web’s message and says so on screen', async () => {
+    await renderRoom();
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Raise hand' }));
+
+    expect(mockSend).toHaveBeenCalledWith(expect.any(Uint8Array), { reliable: true });
+    expect(JSON.parse(text(mockSend.mock.calls[0][0]))).toEqual({ type: 'raise_hand', raised: true });
+    expect(screen.getByText('Hand raised: Sarah Creator')).toBeTruthy();
+    await fireEvent.press(screen.getByRole('button', { name: 'Lower hand' }));
+    expect(JSON.parse(text(mockSend.mock.calls[1][0]))).toEqual({ type: 'raise_hand', raised: false });
+    expect(screen.queryByText(/^Hand raised/)).toBeNull();
+  });
+
+  test('a hand raised by someone else, on the web or a phone, shows and goes', async () => {
+    await renderRoom();
+
+    await act(async () =>
+      mockOnData?.({ payload: bytes('{"type":"raise_hand","raised":true}'), from: { identity: '9' } }),
+    );
+    expect(screen.getByText('Hand raised: Thabo Fan')).toBeTruthy();
+
+    await act(async () =>
+      mockOnData?.({ payload: bytes('{"type":"raise_hand","raised":false}'), from: { identity: '9' } }),
+    );
+    expect(screen.queryByText(/^Hand raised/)).toBeNull();
+  });
+
+  test('a message that is not a raised hand is ignored', async () => {
+    await renderRoom();
+
+    await act(async () => mockOnData?.({ payload: bytes('not json'), from: { identity: '9' } }));
+
+    expect(screen.queryByText(/^Hand raised/)).toBeNull();
+  });
+
+  test('the count opens who is in the call, with their raised hands', async () => {
+    await renderRoom();
+    await act(async () =>
+      mockOnData?.({ payload: bytes('{"type":"raise_hand","raised":true}'), from: { identity: '9' } }),
+    );
+
+    await fireEvent.press(screen.getByRole('button', { name: '2 in the room. Show who' }));
+
+    expect(screen.getByText('In this session (2)')).toBeTruthy();
+    expect(screen.getByLabelText('Sarah Creator (you)')).toBeTruthy();
+    expect(screen.getByLabelText('Thabo Fan, hand raised')).toBeTruthy();
+    await fireEvent.press(screen.getByRole('button', { name: 'Close' }));
+    expect(screen.queryByText('In this session (2)')).toBeNull();
   });
 });
 
@@ -226,22 +459,74 @@ describe('the room controls', () => {
   });
 });
 
+// The room screen sits under the app's call holder, as it does in _layout.
+const ConsultationRoom = () => (
+  <SafeAreaProvider
+    initialMetrics={{
+      frame: { x: 0, y: 0, width: 390, height: 844 },
+      insets: { top: 0, left: 0, right: 0, bottom: 0 },
+    }}>
+    <CallProvider>
+      <ConsultationRoomScreen />
+    </CallProvider>
+  </SafeAreaProvider>
+);
+
 describe('a consultation room', () => {
-  test('opens with who the consultation is with', async () => {
+  const room = (extra: object = {}) => ({
+    data: {
+      ...roomData,
+      is_host: false,
+      title: 'Portfolio review',
+      scheduled_for: '2026-11-05T10:00:00+00:00',
+      duration_minutes: 30,
+      topic: 'My portfolio before applying',
+      with: { name: 'Sarah Creator', profile_photo_url: null },
+      ...extra,
+    },
+  });
+
+  beforeEach(() => {
     mockParams = { booking: '50' };
-    mockGet.mockResolvedValue({
-      data: { ...roomData, is_host: false, title: 'Portfolio review', with: { name: 'Sarah Creator' } },
-    });
+  });
+
+  // The web's Room.vue: a lobby first, with when, how long and the topic.
+  test('opens on a lobby with who, when, how long and the topic', async () => {
+    mockGet.mockResolvedValue(room());
 
     await render(<ConsultationRoom />);
 
     expect(mockGet).toHaveBeenCalledWith('/api/v1/consultations/bookings/50/room');
     expect(await screen.findByText('Portfolio review')).toBeTruthy();
     expect(screen.getByText('with Sarah Creator')).toBeTruthy();
+    expect(screen.getByText('30-minute session')).toBeTruthy();
+    expect(screen.getByText('Your topic')).toBeTruthy();
+    expect(screen.getByText('My portfolio before applying')).toBeTruthy();
+    expect(screen.getByText('You’ll be asked to allow camera and microphone access.')).toBeTruthy();
+    // Not in the call until they say so.
+    expect(screen.queryByRole('button', { name: 'Leave' })).toBeNull();
+  });
+
+  test('the host reads the topic as what their guest wants', async () => {
+    mockGet.mockResolvedValue(room({ is_host: true, with: { name: 'Thabo' } }));
+
+    await render(<ConsultationRoom />);
+
+    expect(await screen.findByText('What your guest wants to consult about')).toBeTruthy();
+    expect(screen.getByText('with Thabo')).toBeTruthy();
+  });
+
+  test('Join consultation opens the call', async () => {
+    mockGet.mockResolvedValue(room());
+    await render(<ConsultationRoom />);
+
+    await fireEvent.press(await screen.findByRole('button', { name: 'Join consultation' }));
+
+    expect(screen.getByRole('button', { name: 'Leave' })).toBeTruthy();
+    expect(screen.getAllByTestId('camera-tile')).toHaveLength(2);
   });
 
   test('a room that is not open yet says why', async () => {
-    mockParams = { booking: '50' };
     mockGet.mockRejectedValue(new ApiError(403, 'This room opens 10 minutes before your consultation starts.'));
 
     await render(<ConsultationRoom />);
@@ -249,16 +534,56 @@ describe('a consultation room', () => {
     expect(await screen.findByText('This room opens 10 minutes before your consultation starts.')).toBeTruthy();
   });
 
-  test('leaving goes straight back', async () => {
-    mockParams = { booking: '50' };
-    mockGet.mockResolvedValue({
-      data: { ...roomData, is_host: true, title: 'Portfolio review', with: { name: 'Thabo' } },
-    });
+  // As the web: leaving says so, and the call can be joined again while it runs.
+  test('leaving shows a way back in, with a fresh pass', async () => {
+    mockGet.mockResolvedValue(room());
     await render(<ConsultationRoom />);
+    await fireEvent.press(await screen.findByRole('button', { name: 'Join consultation' }));
 
-    await fireEvent.press(await screen.findByRole('button', { name: 'Leave' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Leave' }));
 
-    expect(mockBack).toHaveBeenCalled();
+    expect(await screen.findByText('You’ve left the consultation')).toBeTruthy();
     expect(mockPost).not.toHaveBeenCalled();
+    await fireEvent.press(screen.getByRole('button', { name: 'Rejoin' }));
+    await waitFor(() => expect(mockGet).toHaveBeenCalledTimes(2));
+    expect(await screen.findByRole('button', { name: 'Leave' })).toBeTruthy();
+  });
+
+  // As the web's floating call: the call keeps going while they look elsewhere.
+  test('minimising the call leaves the lobby under a small window, with a way back', async () => {
+    mockGet.mockResolvedValue(room());
+    await render(<ConsultationRoom />);
+    await fireEvent.press(await screen.findByRole('button', { name: 'Join consultation' }));
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Minimise call' }));
+
+    expect(screen.getByTestId('call-mini')).toBeTruthy();
+    expect(screen.getByText('Your call is still running in the small window.')).toBeTruthy();
+    await fireEvent.press(screen.getByRole('button', { name: 'Return to call' }));
+    expect(screen.getByRole('button', { name: 'Minimise call' })).toBeTruthy();
+    expect(mockGet).toHaveBeenCalledTimes(1);
+  });
+
+  test('hanging up in the small window shows the left screen', async () => {
+    mockGet.mockResolvedValue(room());
+    await render(<ConsultationRoom />);
+    await fireEvent.press(await screen.findByRole('button', { name: 'Join consultation' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Minimise call' }));
+
+    await fireEvent.press(screen.getByRole('button', { name: 'End call' }));
+
+    expect(await screen.findByText('You’ve left the consultation')).toBeTruthy();
+    expect(screen.queryByTestId('call-mini')).toBeNull();
+  });
+
+  test('from the left screen, My consultations goes back to the list', async () => {
+    mockGet.mockResolvedValue(room());
+    await render(<ConsultationRoom />);
+    await fireEvent.press(await screen.findByRole('button', { name: 'Join consultation' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Leave' }));
+
+    await fireEvent.press(await screen.findByRole('button', { name: 'My consultations' }));
+
+    expect(mockReplace).toHaveBeenCalledWith('/consultations/mine');
   });
 });

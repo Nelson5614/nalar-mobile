@@ -1,15 +1,16 @@
 import { Redirect, router, type Href } from 'expo-router';
-import { SymbolView, type SymbolViewProps } from 'expo-symbols';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { BadgeIcon } from '@/components/badge-icon';
+import { SymbolView, type IconName } from '@/components/icon';
 import { ThemedText } from '@/components/themed-text';
 import { Avatar } from '@/components/ui';
 import { MaxContentWidth, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { useSession } from '@/lib/session';
 
-type Tile = { name: string; icon: SymbolViewProps['name']; path: Href; show: boolean };
+type Tile = { name: string; icon: IconName; path: Href; show: boolean };
 
 // The web's account menu, which on a phone is a grid of tiles under the
 // person's name (AppLayout.vue, `accountMenuItems`). The creator pages live
@@ -24,6 +25,8 @@ export default function Me() {
   const { me, config } = launch;
   const profilePath: Href = `/creator/${me.public_id ?? me.id}`;
   const tiles: Tile[] = [
+    // Saved Sparks and videos (SAVE-01).
+    { name: 'Saved', icon: 'bookmark', path: '/saved', show: true },
     { name: 'Payment Methods', icon: 'creditcard', path: '/payment-methods', show: true },
     { name: 'My Consultations', icon: 'video', path: '/consultations/mine', show: true },
     { name: 'My Purchases', icon: 'bag', path: '/shop/orders', show: config.features?.shop !== false },
@@ -40,83 +43,85 @@ export default function Me() {
     { name: 'Settings', icon: 'gearshape', path: '/settings', show: true },
   ];
 
+  // A tab has no header, so the screen keeps itself clear of the status bar;
+  // the iOS-only scroll inset did nothing on Android.
   return (
-    <ScrollView
-      style={{ backgroundColor: theme.background }}
-      contentInsetAdjustmentBehavior="automatic"
-      contentContainerStyle={styles.content}>
-      <View style={styles.header}>
-        <Avatar uri={me.profile_photo_url} name={me.name} size={56} />
-        <View style={styles.headerText}>
-          <View style={styles.nameRow}>
-            <ThemedText numberOfLines={1} style={styles.name}>
-              {me.name}
-            </ThemedText>
-            {(me.badges ?? []).map((badge) => (
-              <BadgeIcon key={badge.slug} slug={badge.slug} name={badge.name} size={20} />
-            ))}
-          </View>
-          <View style={styles.links}>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="View your profile"
-              hitSlop={8}
-              onPress={() => router.push(profilePath)}>
-              <ThemedText type="small" style={{ color: theme.primary }}>
-                View your profile
+    <SafeAreaView testID="tab-screen" edges={['top']} style={[styles.fill, { backgroundColor: theme.background }]}>
+      <ScrollView contentContainerStyle={styles.content}>
+        <View style={styles.header}>
+          <Avatar uri={me.profile_photo_url} name={me.name} size={56} />
+          <View style={styles.headerText}>
+            <View style={styles.nameRow}>
+              <ThemedText numberOfLines={1} style={styles.name}>
+                {me.name}
               </ThemedText>
-            </Pressable>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Edit profile"
-              hitSlop={8}
-              onPress={() => router.push('/profile/edit')}>
-              <ThemedText type="small" style={{ color: theme.primary }}>
-                Edit profile
-              </ThemedText>
-            </Pressable>
+              {(me.badges ?? []).map((badge) => (
+                <BadgeIcon key={badge.slug} slug={badge.slug} name={badge.name} size={20} />
+              ))}
+            </View>
+            <View style={styles.links}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="View your profile"
+                hitSlop={8}
+                onPress={() => router.push(profilePath)}>
+                <ThemedText type="small" style={{ color: theme.primary }}>
+                  View your profile
+                </ThemedText>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Edit profile"
+                hitSlop={8}
+                onPress={() => router.push('/profile/edit')}>
+                <ThemedText type="small" style={{ color: theme.primary }}>
+                  Edit profile
+                </ThemedText>
+              </Pressable>
+            </View>
           </View>
         </View>
-      </View>
 
-      <View style={[styles.grid, { backgroundColor: theme.backgroundElement }]}>
-        {tiles
-          .filter((tile) => tile.show)
-          .map((tile) => (
-            <Pressable
-              key={tile.name}
-              accessibilityRole="button"
-              accessibilityLabel={tile.name}
-              onPress={() => router.push(tile.path)}
-              style={({ pressed }) => [
-                styles.tile,
-                { backgroundColor: theme.background, borderColor: theme.backgroundElement },
-                pressed && { opacity: 0.7 },
-              ]}>
-              <View style={[styles.tileIcon, { backgroundColor: `${theme.primary}1A` }]}>
-                <SymbolView name={tile.icon} tintColor={theme.primary} size={20} />
-              </View>
-              <ThemedText type="smallBold">{tile.name}</ThemedText>
-            </Pressable>
-          ))}
-      </View>
+        <View style={[styles.grid, { backgroundColor: theme.backgroundElement }]}>
+          {tiles
+            .filter((tile) => tile.show)
+            .map((tile) => (
+              <Pressable
+                key={tile.name}
+                accessibilityRole="button"
+                accessibilityLabel={tile.name}
+                onPress={() => router.push(tile.path)}
+                style={({ pressed }) => [
+                  styles.tile,
+                  { backgroundColor: theme.background, borderColor: theme.backgroundElement },
+                  pressed && { opacity: 0.7 },
+                ]}>
+                <View style={[styles.tileIcon, { backgroundColor: `${theme.primary}1A` }]}>
+                  <SymbolView name={tile.icon} tintColor={theme.primary} size={20} />
+                </View>
+                <ThemedText type="smallBold">{tile.name}</ThemedText>
+              </Pressable>
+            ))}
+        </View>
 
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel="Log Out"
-        onPress={async () => {
-          await signOut();
-          router.replace('/');
-        }}
-        style={({ pressed }) => [styles.logout, pressed && { opacity: 0.7 }]}>
-        <SymbolView name="rectangle.portrait.and.arrow.right" tintColor={theme.textSecondary} size={20} />
-        <ThemedText>Log Out</ThemedText>
-      </Pressable>
-    </ScrollView>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Log Out"
+          onPress={async () => {
+            await signOut();
+            router.replace('/');
+          }}
+          style={({ pressed }) => [styles.logout, pressed && { opacity: 0.7 }]}>
+          <SymbolView name="rectangle.portrait.and.arrow.right" tintColor={theme.textSecondary} size={20} />
+          <ThemedText>Log Out</ThemedText>
+        </Pressable>
+      </ScrollView>
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
+  fill: { flex: 1 },
   content: {
     padding: Spacing.three,
     gap: Spacing.three,

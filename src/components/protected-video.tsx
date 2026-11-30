@@ -29,17 +29,37 @@ export function fitFor(size: { width: number; height: number } | undefined): 'co
  * does not prevent it (PIRACY-06).
  */
 export default function ProtectedVideo({ url, protect, watermark, onEnd, fill = false }: Props) {
-  const player = useVideoPlayer(url, (p) => p.play());
+  // Made once: a new link (another quality) is swapped into this player, so
+  // the video carries on from where it was instead of starting again.
+  const [firstUrl] = useState(url);
+  const player = useVideoPlayer(firstUrl, (p) => p.play());
+  const shownUrl = useRef(firstUrl);
   const [inFront, setInFront] = useState(AppState.currentState === 'active');
-  const [fit, setFit] = useState<'cover' | 'contain'>('contain');
+
+  useEffect(() => {
+    if (url === shownUrl.current) return;
+    shownUrl.current = url;
+    const resumeAt = player.currentTime;
+    player
+      .replaceAsync(url)
+      .then(() => {
+        player.currentTime = resumeAt;
+        player.play();
+      })
+      .catch(() => {});
+  }, [url, player]);
+  const [size, setSize] = useState<{ width: number; height: number } | undefined>(undefined);
   const onEndRef = useRef(onEnd);
 
   useEffect(() => {
-    if (!fill) return;
-    const subscription = player.addListener('videoTrackChange', ({ videoTrack }) => setFit(fitFor(videoTrack?.size)));
+    const subscription = player.addListener('videoTrackChange', ({ videoTrack }) => setSize(videoTrack?.size));
 
     return () => subscription.remove();
-  }, [player, fill]);
+  }, [player]);
+
+  // The app is held upright, so full screen turns the picture to suit the
+  // video: a landscape one goes sideways and the viewer tilts the phone.
+  const orientation = !size ? 'default' : size.width > size.height ? 'landscape' : 'portrait';
 
   useEffect(() => {
     onEndRef.current = onEnd;
@@ -68,9 +88,9 @@ export default function ProtectedVideo({ url, protect, watermark, onEnd, fill = 
         style={StyleSheet.absoluteFill}
         // A live stream has nothing to scrub, and TikTok shows none.
         nativeControls={!fill}
-        contentFit={fill ? fit : 'contain'}
+        contentFit={fill ? fitFor(size) : 'contain'}
         allowsPictureInPicture={!protect}
-        fullscreenOptions={{ enable: !protect }}
+        fullscreenOptions={{ enable: !protect, orientation }}
       />
       {protect ? <Protection watermark={watermark} /> : null}
       {protect && !inFront ? <View style={[StyleSheet.absoluteFill, styles.cover]} /> : null}

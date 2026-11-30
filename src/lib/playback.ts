@@ -10,8 +10,18 @@ export type Playback =
 const PREPARING = 'This video is still being prepared. Please try again in a few minutes.';
 const UNAVAILABLE = 'This video can’t be played right now.';
 
-export const streamUrl = (playbackId: string, token?: string) =>
-  `https://stream.mux.com/${playbackId}.m3u8${token ? `?token=${token}` : ''}`;
+/** The viewer's quality cap; Auto lets the player adapt to the connection. */
+export type Quality = 'auto' | '1080p' | '720p' | '480p' | '360p';
+export const QUALITIES: Quality[] = ['auto', '1080p', '720p', '480p', '360p'];
+
+/**
+ * A Mux stream link. A free stream takes the quality cap on the link; a signed
+ * one takes it only inside its token (MEDIA-14), so a token's link has none.
+ */
+export const streamUrl = (playbackId: string, token?: string, quality: Quality = 'auto') =>
+  `https://stream.mux.com/${playbackId}.m3u8${
+    token ? `?token=${token}` : quality !== 'auto' ? `?max_resolution=${quality}` : ''
+  }`;
 
 /**
  * Decides how the watch screen plays a video. Paid video always streams with a
@@ -19,12 +29,12 @@ export const streamUrl = (playbackId: string, token?: string) =>
  * blocked); the server refuses a token to anyone who has not unlocked it, so
  * the locked check here only saves a round trip.
  */
-export async function resolvePlayback(api: Api, media: MediaDetail): Promise<Playback> {
+export async function resolvePlayback(api: Api, media: MediaDetail, quality: Quality = 'auto'): Promise<Playback> {
   if (media.playback_pending) return { kind: 'preparing', message: PREPARING };
   if (!media.mux_playback_id) return { kind: 'unavailable', message: UNAVAILABLE };
 
   if (!media.requires_payment) {
-    return { kind: 'play', url: streamUrl(media.mux_playback_id), protect: false };
+    return { kind: 'play', url: streamUrl(media.mux_playback_id, undefined, quality), protect: false };
   }
 
   if (!media.is_unlocked && !media.viewer_is_creator) {
@@ -32,7 +42,10 @@ export async function resolvePlayback(api: Api, media: MediaDetail): Promise<Pla
   }
 
   try {
-    const { playback_token } = await api.get<{ playback_token: string }>(`/api/v1/media/${media.id}/playback-token`);
+    const capped = quality === 'auto' ? '' : `?max_resolution=${quality}`;
+    const { playback_token } = await api.get<{ playback_token: string }>(
+      `/api/v1/media/${media.id}/playback-token${capped}`,
+    );
 
     return { kind: 'play', url: streamUrl(media.mux_playback_id, playback_token), protect: true };
   } catch (e) {

@@ -26,6 +26,9 @@ export function thumbnailFor(stream: LiveStream): string | null {
   return `${stream.thumbnail_url}${joiner}token=${stream.thumbnail_token}`;
 }
 
+// With no realtime on the server, how often Home and the list look for new streams.
+export const LIVE_POLL_MS = 30_000;
+
 const fetchLive = () =>
   api
     .get<{ streams: { data: LiveStream[] } }>('/api/v1/streams/discover?status=live&per_page=10')
@@ -55,12 +58,18 @@ export function LiveNow({ refreshKey = 0 }: { refreshKey?: number }) {
   }, [refreshKey]);
 
   useEffect(() => {
-    const stop = watchLiveStreams(realtime, () => {
+    const refresh = () => {
       fetchLive()
         .then(setStreams)
         .catch(() => {});
-    });
-    return () => stop?.();
+    };
+    const stop = watchLiveStreams(realtime, refresh);
+    // Without realtime, nothing says a stream started: look again now and then.
+    const timer = stop ? null : setInterval(refresh, LIVE_POLL_MS);
+    return () => {
+      stop?.();
+      if (timer) clearInterval(timer);
+    };
   }, [realtime]);
 
   if (!streams.length) return null;

@@ -1,5 +1,5 @@
 import { router, Stack, useLocalSearchParams } from 'expo-router';
-import { SymbolView } from 'expo-symbols';
+import { SymbolView } from '@/components/icon';
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, ScrollView, StyleSheet, View } from 'react-native';
 
@@ -26,7 +26,7 @@ type Menu = {
 type Loaded = { menu: Menu } | { error: string };
 
 // Same wording as the web's formatDuration: "30 min", "1 hr", "1 hr 30 min".
-const formatDuration = (minutes: number) => {
+export const formatDuration = (minutes: number) => {
   const hours = Math.floor(minutes / 60);
   const rest = minutes % 60;
   if (!hours) return `${rest} min`;
@@ -73,7 +73,9 @@ export default function ConsultationMenu() {
           <View style={styles.heading}>
             <Avatar uri={loaded.menu.creator.profile_photo_url} name={loaded.menu.creator.name} size={48} />
             <View style={styles.headingText}>
-              <ThemedText type="subtitle">Consultations</ThemedText>
+              <ThemedText style={styles.pageTitle} accessibilityRole="header">
+                Consultations
+              </ThemedText>
               <ThemedText type="small" themeColor="textSecondary">
                 Book a session with {loaded.menu.creator.name}
               </ThemedText>
@@ -132,6 +134,9 @@ function ServiceCard({ service, menu }: { service: Service; menu: Menu }) {
               title: service.title,
               price: String(service.price_credits),
               creator: menu.creator.name,
+              mode: service.mode,
+              duration: String(service.duration_minutes),
+              area: menu.venue_area ?? '',
             },
           })
         }
@@ -162,6 +167,8 @@ const styles = StyleSheet.create({
   heading: { flexDirection: 'row', alignItems: 'center', gap: Spacing.three, marginBottom: Spacing.two },
   headingText: { flex: 1, gap: Spacing.half },
   card: { borderWidth: 1, borderRadius: 14, padding: Spacing.three, gap: Spacing.two },
+  // The 32-point subtitle filled a phone's width and wrapped on smaller ones.
+  pageTitle: { fontSize: 22, lineHeight: 28, fontWeight: '700' },
   title: { fontSize: 18, lineHeight: 24, fontWeight: '700' },
   chip: {
     alignSelf: 'flex-start',

@@ -1,8 +1,8 @@
 import { Image } from 'expo-image';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
-import { SymbolView } from 'expo-symbols';
+import { SymbolView } from '@/components/icon';
 import * as WebBrowser from 'expo-web-browser';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
 import { ChannelSubscribe } from '@/components/channel-subscribe';
@@ -14,7 +14,7 @@ import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { ApiError } from '@/lib/api';
 import { PLATFORM } from '@/lib/config';
-import { resolvePlayback, type Playback } from '@/lib/playback';
+import { resolvePlayback, type Playback, type Quality } from '@/lib/playback';
 import { canPlay, episodeRoute } from '@/lib/series';
 import { api, useSession } from '@/lib/session';
 import type { MediaDetail, SeriesDetail } from '@/lib/types';
@@ -29,11 +29,11 @@ function channelToJoin(e: unknown): Creator | undefined {
   return body?.needs_subscription && body.creator ? body.creator : undefined;
 }
 
-async function load(id: string): Promise<Loaded> {
+async function load(id: string, quality: Quality): Promise<Loaded> {
   try {
     const media = await api.get<MediaDetail>(`/api/v1/media/${id}`);
 
-    return { media, playback: await resolvePlayback(api, media) };
+    return { media, playback: await resolvePlayback(api, media, quality) };
   } catch (e) {
     return {
       error: e instanceof ApiError ? e.message : 'Something went wrong. Please try again.',
@@ -71,12 +71,25 @@ export default function Watch() {
   // The new balance shows in Me, and the video now loads as unlocked.
   async function afterUnlock() {
     await reload();
-    setLoaded(await load(id));
+    setLoaded(await load(id, qualityRef.current));
+  }
+
+  // The viewer's quality cap (MEDIA-14). It carries on to the next video, and
+  // changing it swaps the stream without starting the video again.
+  const [quality, setQuality] = useState<Quality>('auto');
+  const qualityRef = useRef(quality);
+
+  async function chooseQuality(next: Quality) {
+    if (!loaded || !('media' in loaded)) return;
+    qualityRef.current = next;
+    setQuality(next);
+    const playback = await resolvePlayback(api, loaded.media, next);
+    setLoaded((current) => (current && 'media' in current ? { ...current, playback } : current));
   }
 
   useEffect(() => {
     let cancelled = false;
-    load(id).then((result) => !cancelled && setLoaded(result));
+    load(id, qualityRef.current).then((result) => !cancelled && setLoaded(result));
 
     return () => {
       cancelled = true;
@@ -150,7 +163,13 @@ export default function Watch() {
               onUnlocked={afterUnlock}
               onEnd={next && playlist ? () => router.replace(episodeRoute(next, playlist.id)) : undefined}
             />
-            <VideoDetails media={loaded.media} me={me} onMessage={() => messageCreator(loaded.media.creator.id)} />
+            <VideoDetails
+              media={loaded.media}
+              me={me}
+              onMessage={() => messageCreator(loaded.media.creator.id)}
+              quality={quality}
+              onQuality={loaded.playback.kind === 'play' ? chooseQuality : undefined}
+            />
             {messageError ? (
               <View style={styles.padded}>
                 <ErrorText>{messageError}</ErrorText>

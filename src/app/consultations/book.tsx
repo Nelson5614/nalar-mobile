@@ -1,8 +1,10 @@
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { formatDuration } from '@/app/consultations/[creator]';
 import { ThemedText } from '@/components/themed-text';
 import { Button, ErrorText, Field } from '@/components/ui';
 import { MaxContentWidth, Spacing } from '@/constants/theme';
@@ -14,6 +16,8 @@ import { api, useSession } from '@/lib/session';
 // The server's own floor for the topic, so the button never offers a booking
 // it will refuse.
 const MIN_TOPIC = 10;
+// The server's words for a time someone else took first (ConsultationBookingService).
+const TAKEN = /no longer available/i;
 
 type Slots = { slots: string[] } | { error: string };
 
@@ -46,12 +50,17 @@ const timeColumns = (screenWidth: number) => {
 };
 
 export default function BookConsultation() {
-  const { offering, title, price, creator } = useLocalSearchParams<{
+  const { offering, title, price, creator, mode, duration, area } = useLocalSearchParams<{
     offering: string;
     title: string;
     price: string;
     creator: string;
+    mode?: string;
+    duration?: string;
+    area?: string;
   }>();
+  const inPerson = mode === 'in_person';
+  const modeSummary = inPerson ? (area ? `In person, ${area}` : 'In person') : 'Online video call';
   const theme = useTheme();
   const { width: screenWidth } = useWindowDimensions();
   const timeWidth = timeColumns(screenWidth).width;
@@ -68,6 +77,10 @@ export default function BookConsultation() {
   const [topic, setTopic] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [confirming, setConfirming] = useState(false);
+  // Times refused as taken stay off the list even if a read still has them.
+  const [taken, setTaken] = useState<string[]>([]);
+  const [reads, setReads] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
@@ -79,7 +92,9 @@ export default function BookConsultation() {
     return () => {
       cancelled = true;
     };
-  }, [offering]);
+  }, [offering, reads]);
+
+  const open = slots && 'slots' in slots ? { slots: slots.slots.filter((slot) => !taken.includes(slot)) } : slots;
 
   // The server is the authority on price, balance and whether the time is still
   // free; a refusal from it is shown as is.
@@ -96,17 +111,21 @@ export default function BookConsultation() {
       await reload();
       router.replace('/consultations/mine');
     } catch (e) {
-      setError(messageOf(e));
+      setConfirming(false);
+      const message = messageOf(e);
+      if (TAKEN.test(message)) {
+        setTaken((current) => [...current, picked]);
+        setPicked(null);
+        setError('Someone just took that time. Please pick another.');
+        setReads((n) => n + 1);
+      } else {
+        setError(message);
+        // A refusal over credits means the balance shown was out of date.
+        await reload();
+      }
     } finally {
       setBusy(false);
     }
-  }
-
-  function confirm() {
-    Alert.alert('Book this consultation?', `This uses ${credits} of your ${balance} credits.`, [
-      { text: 'Cancel', style: 'cancel' },
-      { text: 'Book', onPress: book },
-    ]);
   }
 
   return (
@@ -120,11 +139,11 @@ export default function BookConsultation() {
         <ThemedText themeColor="textSecondary">{`With ${creator} · ${credits} credits`}</ThemedText>
 
         <ThemedText type="smallBold">Pick a time</ThemedText>
-        {!slots ? (
+        {!open ? (
           <ActivityIndicator />
-        ) : 'error' in slots ? (
-          <ErrorText>{slots.error}</ErrorText>
-        ) : slots.slots.length === 0 ? (
+        ) : 'error' in open ? (
+          <ErrorText>{open.error}</ErrorText>
+        ) : open.slots.length === 0 ? (
           <ThemedText themeColor="textSecondary">No open times in the next few weeks.</ThemedText>
         ) : (
           <>
@@ -133,8 +152,8 @@ export default function BookConsultation() {
               showsHorizontalScrollIndicator={false}
               style={styles.dayStrip}
               contentContainerStyle={styles.days}>
-              {daysOf(slots.slots).map((key) => {
-                const selected = key === (day ?? daysOf(slots.slots)[0]);
+              {daysOf(open.slots).map((key) => {
+                const selected = key === (day ?? daysOf(open.slots)[0]);
                 return (
                   <Pressable
                     key={key}
@@ -155,8 +174,8 @@ export default function BookConsultation() {
               })}
             </ScrollView>
             <View style={styles.slots}>
-              {slots.slots
-                .filter((slot) => dayKey(slot) === (day ?? daysOf(slots.slots)[0]))
+              {open.slots
+                .filter((slot) => dayKey(slot) === (day ?? daysOf(open.slots)[0]))
                 .map((slot) => {
                   const selected = picked === slot;
                   return (
@@ -183,12 +202,12 @@ export default function BookConsultation() {
         )}
 
         <Field
-          label="What would you like to cover?"
+          label={inPerson ? 'What would you like done?' : 'What would you like to consult about?'}
           value={topic}
           onChangeText={setTopic}
           multiline
           maxLength={2000}
-          placeholder="A sentence or two helps them prepare."
+          placeholder={`Share details so ${creator} can be ready for you.`}
         />
 
         {shortBy > 0 ? (
@@ -201,11 +220,55 @@ export default function BookConsultation() {
             label={`Book for ${credits} credits`}
             busy={busy}
             disabled={!picked || topic.trim().length < MIN_TOPIC}
-            onPress={confirm}
+            onPress={() => {
+              setError('');
+              setConfirming(true);
+            }}
           />
         )}
         {error ? <ErrorText>{error}</ErrorText> : null}
       </ScrollView>
+
+      {/* The web's confirm step: what it costs, what you have, and what is left. */}
+      <Modal visible={confirming} transparent animationType="slide" onRequestClose={() => setConfirming(false)}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Close"
+          style={styles.backdrop}
+          onPress={() => setConfirming(false)}
+        />
+        <SafeAreaView edges={['bottom']} style={[styles.sheet, { backgroundColor: theme.background }]}>
+          <ThemedText type="subtitle">Confirm your booking</ThemedText>
+          <ThemedText themeColor="textSecondary">{`${title} with ${creator}`}</ThemedText>
+          {picked ? <ThemedText type="smallBold">{slotLabel(picked)}</ThemedText> : null}
+          <ThemedText type="small" themeColor="textSecondary">
+            {duration ? `${modeSummary}, ${formatDuration(Number(duration))}` : modeSummary}
+          </ThemedText>
+          {inPerson ? (
+            <ThemedText type="small" themeColor="textSecondary">
+              You will see the full address in your bookings as soon as you pay.
+            </ThemedText>
+          ) : null}
+          <View style={[styles.sums, { backgroundColor: theme.backgroundElement }]}>
+            <Sum label="Cost" value={`${credits} credits`} />
+            <Sum label="Your balance" value={`${balance} credits`} />
+            <Sum label="Balance after" value={`${balance - credits} credits`} strong />
+          </View>
+          <Button label={`Confirm and pay ${credits} credits`} busy={busy} onPress={book} />
+          <Button label="Go back" variant="secondary" onPress={() => setConfirming(false)} />
+        </SafeAreaView>
+      </Modal>
+    </View>
+  );
+}
+
+function Sum({ label, value, strong = false }: { label: string; value: string; strong?: boolean }) {
+  return (
+    <View style={styles.sum}>
+      <ThemedText type="small" themeColor="textSecondary">
+        {label}
+      </ThemedText>
+      <ThemedText type={strong ? 'smallBold' : 'small'}>{value}</ThemedText>
     </View>
   );
 }
@@ -233,4 +296,13 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   selectedText: { color: '#fff' },
+  backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.4)' },
+  sheet: {
+    borderTopLeftRadius: 16,
+    borderTopRightRadius: 16,
+    padding: Spacing.three,
+    gap: Spacing.two,
+  },
+  sums: { borderRadius: 10, padding: Spacing.three, gap: Spacing.one, marginVertical: Spacing.two },
+  sum: { flexDirection: 'row', justifyContent: 'space-between' },
 });

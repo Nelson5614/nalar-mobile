@@ -6,25 +6,14 @@ import {
   useAudioRecorderState,
 } from 'expo-audio';
 import { Stack } from 'expo-router';
-import { SymbolView } from 'expo-symbols';
+import { SymbolView } from '@/components/icon';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import {
-  ActivityIndicator,
-  Alert,
-  FlatList,
-  Keyboard,
-  KeyboardAvoidingView,
-  Platform,
-  Pressable,
-  StyleSheet,
-  TextInput,
-  View,
-} from 'react-native';
+import { ActivityIndicator, Alert, FlatList, Keyboard, Pressable, StyleSheet, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ActionSheet, Attachment, AttachmentLinks, EmojiSheet, formatDuration } from '@/components/chat';
 import { ThemedText } from '@/components/themed-text';
-import { Avatar, ErrorText } from '@/components/ui';
+import { Avatar, ErrorText, KeyboardLift } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { ApiError } from '@/lib/api';
@@ -414,10 +403,7 @@ export function ChatThread<Header>({
         }}
       />
       <AttachmentLinks.Provider value={links}>
-        <KeyboardAvoidingView
-          style={styles.fill}
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-          keyboardVerticalOffset={100}>
+        <KeyboardLift style={styles.fill} keyboardVerticalOffset={100}>
           {loading ? (
             <ActivityIndicator style={styles.fill} />
           ) : loadError ? (
@@ -577,7 +563,7 @@ export function ChatThread<Header>({
               </View>
             )}
           </View>
-        </KeyboardAvoidingView>
+        </KeyboardLift>
       </AttachmentLinks.Provider>
 
       <EmojiSheet

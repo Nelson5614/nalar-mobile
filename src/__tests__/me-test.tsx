@@ -57,6 +57,7 @@ describe('the Me menu', () => {
   });
 
   test.each([
+    ['Saved', '/saved'],
     ['Payment Methods', '/payment-methods'],
     ['My Consultations', '/consultations/mine'],
     ['My Purchases', '/shop/orders'],
@@ -113,4 +114,12 @@ describe('the Me menu', () => {
     expect(mockSignOut).toHaveBeenCalled();
     expect(mockReplace).toHaveBeenCalledWith('/');
   });
+});
+
+// Android draws under the status bar unless a screen keeps clear of it, and
+// the iOS-only scroll inset did nothing there.
+test('Me starts below the status bar, as Home and Inbox do', async () => {
+  await render(<Me />);
+
+  expect(screen.getByTestId('tab-screen').props.edges).toMatchObject({ top: 'additive', bottom: 'off' });
 });

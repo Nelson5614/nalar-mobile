@@ -1,17 +1,8 @@
 import { router, Stack, useLocalSearchParams } from 'expo-router';
-import { SymbolView } from 'expo-symbols';
+import { SymbolView } from '@/components/icon';
 import * as WebBrowser from 'expo-web-browser';
 import { useEffect, useRef, useState } from 'react';
-import {
-  ActivityIndicator,
-  Alert,
-  AppState,
-  KeyboardAvoidingView,
-  Platform,
-  Pressable,
-  StyleSheet,
-  View,
-} from 'react-native';
+import { ActivityIndicator, Alert, AppState, Pressable, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ChannelSubscribe } from '@/components/channel-subscribe';
@@ -19,7 +10,7 @@ import { LiveRoom } from '@/components/live-room';
 import ProtectedVideo from '@/components/protected-video';
 import { StreamChat } from '@/components/stream-chat';
 import { ThemedText } from '@/components/themed-text';
-import { Avatar, Button, ErrorText } from '@/components/ui';
+import { Avatar, Button, ErrorText, KeyboardLift } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
 import { ApiError } from '@/lib/api';
 import { PLATFORM } from '@/lib/config';
@@ -127,7 +118,18 @@ export default function WatchStream() {
         if (result.gone) show(result);
         return;
       }
-      if (result.data.stream.status !== statusRef.current) show(result);
+      if (result.data.stream.status !== statusRef.current) {
+        show(result);
+        return;
+      }
+      // The creator may turn chat off or on while live. Take just that, so
+      // the player keeps its token and does not restart.
+      const chatEnabled = result.data.stream.chat_enabled;
+      setLoaded((current) =>
+        current && 'data' in current && current.data.stream.chat_enabled !== chatEnabled
+          ? { ...current, data: { ...current.data, stream: { ...current.data.stream, chat_enabled: chatEnabled } } }
+          : current,
+      );
     }, POLL_MS);
     return () => {
       cancelled = true;
@@ -201,6 +203,8 @@ export default function WatchStream() {
   const [panelError, setPanelError] = useState('');
   const [panelTick, setPanelTick] = useState(0);
   const watchingLive = Boolean(data?.hasAccess && status === 'live');
+  // The creator watching their own stream is already on it, as the server says.
+  const ownStream = Boolean(signedIn && data && signedIn.me.id === data.stream.creator.id);
   useEffect(() => {
     if (!watchingLive || streamId === undefined) return;
     let cancelled = false;
@@ -266,11 +270,11 @@ export default function WatchStream() {
           title={data.stream.title}
           subtitle={fanPanel?.muted ? 'The creator muted your microphone' : 'You’re on the panel'}
           onLeave={stepOff}
+          // Cameras start off; a guest turns theirs on when ready.
+          startWithCamera={false}
           // Guests keep reading and writing the stream's chat while on camera.
           extra={
-            data.stream.chat_enabled !== false ? (
-              <StreamChat streamId={data.stream.id} live overlay latest={4} />
-            ) : undefined
+            data.stream.chat_enabled !== false ? <StreamChat streamId={data.stream.id} live overlay fill /> : undefined
           }
         />
       </>
@@ -292,19 +296,16 @@ export default function WatchStream() {
       ) : (
         <>
           <Player data={loaded.data} token={token} watermark={watermark} wallet={wallet} onUnlocked={afterUnlock} />
-          <KeyboardAvoidingView
-            behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-            style={styles.overlay}
-            pointerEvents="box-none">
+          <KeyboardLift style={styles.overlay} pointerEvents="box-none">
             <SafeAreaView style={styles.overlayInner} pointerEvents="box-none">
               <TopBar data={loaded.data} />
               <View style={styles.spacer} pointerEvents="none" />
-              {watchingLive && fanPanel ? (
+              {watchingLive && fanPanel && !ownStream ? (
                 <PanelAsk panel={fanPanel} error={panelError} onAsk={askToJoin} onCancel={stepOff} />
               ) : null}
               {chatting ? <StreamChat streamId={chatting.stream.id} live overlay /> : null}
             </SafeAreaView>
-          </KeyboardAvoidingView>
+          </KeyboardLift>
         </>
       )}
     </View>

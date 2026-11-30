@@ -1,5 +1,5 @@
 import { Redirect, Tabs } from 'expo-router';
-import { SymbolView, type SymbolViewProps } from 'expo-symbols';
+import { SymbolView, type IconName } from '@/components/icon';
 import type { ColorValue } from 'react-native';
 
 import { useTheme } from '@/hooks/use-theme';
@@ -7,7 +7,7 @@ import { usePushNotifications } from '@/lib/push';
 import { useSession } from '@/lib/session';
 import { useUnreadCount } from '@/lib/unread';
 
-function TabIcon({ name, color }: { name: SymbolViewProps['name']; color: ColorValue }) {
+function TabIcon({ name, color }: { name: IconName; color: ColorValue }) {
   return <SymbolView name={name} tintColor={color} size={24} />;
 }
 

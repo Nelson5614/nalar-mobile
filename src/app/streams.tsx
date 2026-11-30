@@ -3,7 +3,7 @@ import { router, Stack } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, FlatList, Pressable, StyleSheet, View } from 'react-native';
 
-import { thumbnailFor, type LiveStream } from '@/components/live-now';
+import { LIVE_POLL_MS, thumbnailFor, type LiveStream } from '@/components/live-now';
 import { ThemedText } from '@/components/themed-text';
 import { Button, ErrorText } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
@@ -61,7 +61,12 @@ export default function LiveStreams() {
     const stop = watchLiveStreams(realtime, () => {
       reload();
     });
-    return () => stop?.();
+    // Without realtime, nothing says a stream started: look again now and then.
+    const timer = stop ? null : setInterval(reload, LIVE_POLL_MS);
+    return () => {
+      stop?.();
+      if (timer) clearInterval(timer);
+    };
   }, [realtime, reload]);
 
   function loadMore() {

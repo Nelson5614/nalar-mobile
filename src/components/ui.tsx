@@ -1,13 +1,14 @@
 import { Image } from 'expo-image';
-import { SymbolView } from 'expo-symbols';
-import type { PropsWithChildren } from 'react';
+import { useState, type PropsWithChildren } from 'react';
 import {
   ActivityIndicator,
+  KeyboardAvoidingView,
   Pressable,
   ScrollView,
   StyleSheet,
   TextInput,
   View,
+  type KeyboardAvoidingViewProps,
   type TextInputProps,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -177,21 +178,58 @@ export function Toggle({ label, value, onChange }: ToggleProps) {
 }
 
 /** A person's round photo, or a grey circle with a silhouette when they have none. */
+/**
+ * Lifts what it holds above the on-screen keyboard, on both platforms. Android
+ * apps draw edge to edge, so the window no longer shrinks for the keyboard and
+ * a chat box at the bottom was covered while typing.
+ */
+export function KeyboardLift({ children, ...props }: Omit<KeyboardAvoidingViewProps, 'testID' | 'behavior'>) {
+  return (
+    <KeyboardAvoidingView testID="keyboard-lift" behavior="padding" {...props}>
+      {children}
+    </KeyboardAvoidingView>
+  );
+}
+
+/** "Sarah Creator" reads as SC, one name as its first letter, as the web's avatars do. */
+export function initialsOf(name: string): string {
+  const words = name.trim().split(/\s+/).filter(Boolean);
+  if (!words.length) return '?';
+  const first = words[0][0];
+  const last = words.length > 1 ? words[words.length - 1][0] : '';
+  return `${first}${last}`.toUpperCase();
+}
+
+/**
+ * A person's photo over their initials. The initials show while the photo
+ * loads, when there is none, and when it cannot load, so a face is never an
+ * empty circle.
+ */
 export function Avatar({ uri, name, size = 40 }: { uri?: string | null; name: string; size?: number }) {
   const theme = useTheme();
   const round = { width: size, height: size, borderRadius: size / 2, backgroundColor: theme.backgroundElement };
+  // Remembers which photo failed, so a different one gets its own chance.
+  const [failed, setFailed] = useState<string | null>(null);
+  const showPhoto = Boolean(uri) && failed !== uri;
 
-  return uri ? (
-    <Image
-      testID={`avatar-photo-${name}`}
-      accessibilityIgnoresInvertColors
-      source={{ uri }}
-      style={round}
-      contentFit="cover"
-    />
-  ) : (
-    <View testID={`avatar-placeholder-${name}`} style={[round, styles.avatarPlaceholder]}>
-      <SymbolView name="person.fill" tintColor={theme.textSecondary} size={size * 0.5} />
+  return (
+    <View
+      testID={showPhoto ? undefined : `avatar-placeholder-${name}`}
+      style={[round, styles.avatarPlaceholder, styles.avatarClip]}>
+      <ThemedText
+        style={{ fontSize: size * 0.38, lineHeight: size * 0.5, fontWeight: 700, color: theme.textSecondary }}>
+        {initialsOf(name)}
+      </ThemedText>
+      {showPhoto ? (
+        <Image
+          testID={`avatar-photo-${name}`}
+          accessibilityIgnoresInvertColors
+          source={{ uri: uri! }}
+          style={StyleSheet.absoluteFill}
+          contentFit="cover"
+          onError={() => setFailed(uri ?? null)}
+        />
+      ) : null}
     </View>
   );
 }
@@ -220,6 +258,7 @@ const styles = StyleSheet.create({
   },
   thumbOn: { alignSelf: 'flex-end' },
   avatarPlaceholder: { alignItems: 'center', justifyContent: 'center' },
+  avatarClip: { overflow: 'hidden' },
   content: { flexGrow: 1, padding: Spacing.four, gap: Spacing.three },
   centered: { justifyContent: 'center' },
   button: {

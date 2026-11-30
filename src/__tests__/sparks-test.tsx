@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { Share } from 'react-native';
 
 import Sparks from '@/app/(tabs)/sparks';
@@ -23,10 +23,22 @@ jest.mock('expo-router', () => ({
 
 const mockPlay = jest.fn();
 const mockPause = jest.fn();
+const mockTrackListeners: ((payload: unknown) => void)[] = [];
+const mockViewFits: string[] = [];
 
 jest.mock('expo-video', () => ({
-  useVideoPlayer: () => ({ play: mockPlay, pause: mockPause }),
-  VideoView: () => null,
+  useVideoPlayer: () => ({
+    play: mockPlay,
+    pause: mockPause,
+    addListener: (_event: string, cb: (payload: unknown) => void) => {
+      mockTrackListeners.push(cb);
+      return { remove: jest.fn() };
+    },
+  }),
+  VideoView: (props: { contentFit: string }) => {
+    mockViewFits.push(props.contentFit);
+    return null;
+  },
 }));
 
 const spark = (id: number, caption: string, extra: object = {}) => ({
@@ -74,6 +86,8 @@ beforeEach(() => {
   jest.clearAllMocks();
   jest.restoreAllMocks();
   mockPost.mockResolvedValue({});
+  mockTrackListeners.length = 0;
+  mockViewFits.length = 0;
 });
 
 describe('<Sparks />', () => {
@@ -136,6 +150,61 @@ describe('<Sparks />', () => {
     await fireEvent.press(await screen.findByRole('button', { name: 'Save, 2 saves' }));
 
     expect(await screen.findByRole('button', { name: 'Saved, 3 saves' })).toBeTruthy();
+  });
+
+  // Android draws the same thumb and bookmark whether on or off, so a dislike
+  // looked like it did nothing. The state shows as selected (and in colour).
+  test('a dislike shows as on, and swaps out a like', async () => {
+    serve([spark(1, 'First Spark', { is_liked: true })]);
+    mockPost.mockImplementation(async (path: string) =>
+      path === '/api/v1/sparks/1/toggle-dislike'
+        ? { action: 'disliked', is_liked: false, is_disliked: true, likes_count: 11, dislikes_count: 1 }
+        : {},
+    );
+
+    await render(<Sparks />);
+    expect((await screen.findByRole('button', { name: 'Dislike' })).props.accessibilityState).toMatchObject({
+      selected: false,
+    });
+    expect(screen.getByRole('button', { name: /^Unlike/ }).props.accessibilityState).toMatchObject({ selected: true });
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Dislike' }));
+
+    expect((await screen.findByRole('button', { name: 'Undo dislike' })).props.accessibilityState).toMatchObject({
+      selected: true,
+    });
+    expect(screen.getByRole('button', { name: 'Like, 11 likes' }).props.accessibilityState).toMatchObject({
+      selected: false,
+    });
+  });
+
+  test('a saved Spark shows as on', async () => {
+    serve([spark(1, 'First Spark', { is_saved: true, save_count: 3 })]);
+
+    await render(<Sparks />);
+
+    expect((await screen.findByRole('button', { name: 'Saved, 3 saves' })).props.accessibilityState).toMatchObject({
+      selected: true,
+    });
+  });
+
+  // A Spark always filled the screen, so a landscape one was cropped to a
+  // sliver and looked zoomed in. Portrait fills, as on TikTok; landscape fits.
+  test('a portrait Spark fills the screen and a landscape one shows whole', async () => {
+    serve([spark(1, 'First Spark')]);
+    await render(<Sparks />);
+    await screen.findByText('First Spark');
+    expect(mockViewFits[mockViewFits.length - 1]).toBe('cover');
+
+    await act(async () =>
+      mockTrackListeners.forEach((cb) => cb({ videoTrack: { size: { width: 1920, height: 1080 } } })),
+    );
+    expect(mockViewFits[mockViewFits.length - 1]).toBe('contain');
+
+    await act(async () =>
+      mockTrackListeners.forEach((cb) => cb({ videoTrack: { size: { width: 1080, height: 1920 } } })),
+    );
+    expect(mockViewFits[mockViewFits.length - 1]).toBe('cover');
   });
 
   test('sharing hands the link to the share sheet and counts it', async () => {
@@ -252,4 +321,15 @@ describe('<Sparks />', () => {
       await screen.findByText('We can’t reach Nalar right now. Check your connection and try again.'),
     ).toBeTruthy();
   });
+});
+
+// The owner wants every tab to start where Home and Inbox start, so a Spark's
+// top is not hidden under the clock and battery.
+test('Sparks start below the status bar, while loading and once playing', async () => {
+  serve([spark(1, 'First Spark')]);
+  await render(<Sparks />);
+  expect(screen.getByTestId('tab-screen').props.edges).toMatchObject({ top: 'additive', bottom: 'off' });
+
+  expect(await screen.findByText('First Spark')).toBeTruthy();
+  expect(screen.getByTestId('tab-screen').props.edges).toMatchObject({ top: 'additive', bottom: 'off' });
 });

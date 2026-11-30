@@ -1,6 +1,6 @@
 import type { Href } from 'expo-router';
 import { router, Stack } from 'expo-router';
-import { SymbolView, type SymbolViewProps } from 'expo-symbols';
+import { SymbolView, type IconName } from '@/components/icon';
 import * as WebBrowser from 'expo-web-browser';
 import { Pressable, StyleSheet, View } from 'react-native';
 
@@ -10,7 +10,7 @@ import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { API_URL } from '@/lib/config';
 
-type Section = { name: string; tab: string; icon: SymbolViewProps['name']; path?: Href; about: string };
+type Section = { name: string; tab: string; icon: IconName; path?: Href; about: string };
 
 // The web Creator Studio's tabs, in its order. A section the app has its own
 // screen for opens here; the rest open that tab of the web studio until they

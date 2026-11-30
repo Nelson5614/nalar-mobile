@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
-import { Alert } from 'react-native';
+import { Alert, Share } from 'react-native';
 
 import CreatorStudio from '@/app/creator-studio';
 import Hours from '@/app/consultations/hours';
@@ -68,8 +68,18 @@ const fade = {
 };
 const monday = { id: 7, day_of_week: 1, start_time: '09:00:00', end_time: '17:00:00', timezone: 'Africa/Johannesburg' };
 
-function routeGets(services: object[], venue: object | null = null, hours: object[] = []) {
+const settings = (extra: object = {}) => ({
+  min_notice_minutes: 0,
+  notice_choices: [0, 15, 30, 60, 120, 240, 720, 1440, 2880],
+  instant_enabled: false,
+  ...extra,
+});
+
+function routeGets(services: object[], venue: object | null = null, hours: object[] = [], prefs: object | null = null) {
   mockGet.mockImplementation((path: string) => {
+    if (path === '/api/v1/consultations/settings') {
+      return prefs ? Promise.resolve({ data: prefs }) : Promise.reject(new Error('no settings'));
+    }
     if (path === '/api/v1/consultations/services') return Promise.resolve(menu(services));
     if (path === '/api/v1/consultations/venue') return Promise.resolve({ data: venue });
     if (path === '/api/v1/consultations/availability') return Promise.resolve({ data: hours });
@@ -297,5 +307,97 @@ describe('adding hours', () => {
 
     expect(screen.getByText('Enter times as hours and minutes, like 09:00.')).toBeTruthy();
     expect(mockPost).not.toHaveBeenCalled();
+  });
+});
+
+// CONSULT-16 and CONSULT-17 on the web's manager: how much notice a booking
+// needs, and a session started right now with a link to share.
+describe('booking notice and instant sessions', () => {
+  test('the notice choices show with the saved one picked, and picking another saves it', async () => {
+    routeGets([call], null, [], settings({ min_notice_minutes: 60 }));
+    mockPut.mockResolvedValue({ data: settings({ min_notice_minutes: 1440 }) });
+    await render(<ManageConsultations />);
+
+    expect(await screen.findByText('Booking notice')).toBeTruthy();
+    expect(screen.getByRole('radio', { name: '1 hour' }).props.accessibilityState).toEqual(
+      expect.objectContaining({ checked: true }),
+    );
+    expect(screen.getByRole('radio', { name: 'No notice, up to the start time' })).toBeTruthy();
+    await fireEvent.press(screen.getByRole('radio', { name: '1 day' }));
+
+    expect(mockPut).toHaveBeenCalledWith('/api/v1/consultations/settings', { min_notice_minutes: 1440 });
+    expect(await screen.findByText('Booking notice saved.')).toBeTruthy();
+    expect(screen.getByRole('radio', { name: '1 day' }).props.accessibilityState).toEqual(
+      expect.objectContaining({ checked: true }),
+    );
+  });
+
+  test('a notice that does not save goes back to the one before, with the reason', async () => {
+    routeGets([call], null, [], settings({ min_notice_minutes: 60 }));
+    mockPut.mockRejectedValue(new ApiError(422, 'Pick one of the notice options in the list.'));
+    await render(<ManageConsultations />);
+
+    await fireEvent.press(await screen.findByRole('radio', { name: '2 days' }));
+
+    expect(await screen.findByText('Pick one of the notice options in the list.')).toBeTruthy();
+    expect(screen.getByRole('radio', { name: '1 hour' }).props.accessibilityState).toEqual(
+      expect.objectContaining({ checked: true }),
+    );
+  });
+
+  test('Start now shows only for online services when the admin allows it', async () => {
+    routeGets([call, fade], null, [], settings({ instant_enabled: true }));
+    await render(<ManageConsultations />);
+
+    expect(await screen.findByRole('button', { name: 'Start Brand strategy call now' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Start Skin fade now' })).toBeNull();
+  });
+
+  test('without the admin switch there is no Start now', async () => {
+    routeGets([call], null, [], settings());
+    await render(<ManageConsultations />);
+
+    await screen.findByText('Brand strategy call');
+    expect(screen.queryByRole('button', { name: 'Start Brand strategy call now' })).toBeNull();
+  });
+
+  test('starting now gives a link to share and a way into the room', async () => {
+    const share = jest.spyOn(Share, 'share').mockResolvedValue({ action: 'sharedAction', activityType: undefined });
+    routeGets([call], null, [], settings({ instant_enabled: true }));
+    mockPost.mockResolvedValue({
+      data: {
+        id: 77,
+        public_id: 'bk77',
+        title: 'Brand strategy call',
+        price_credits: 120,
+        share_url: 'http://nalar.test/consultations/bk77/join',
+      },
+    });
+    await render(<ManageConsultations />);
+
+    await fireEvent.press(await screen.findByRole('button', { name: 'Start Brand strategy call now' }));
+
+    expect(mockPost).toHaveBeenCalledWith('/api/v1/consultations/instant', { consultation_offering_id: 'svc1' });
+    expect(await screen.findByText('Brand strategy call is live')).toBeTruthy();
+    expect(
+      screen.getByText('Send this link to anyone you want on the call. They pay 120 credits to join.'),
+    ).toBeTruthy();
+    await fireEvent.press(screen.getByRole('button', { name: 'Share link' }));
+    expect(share).toHaveBeenCalledWith({
+      message: expect.stringContaining('http://nalar.test/consultations/bk77/join'),
+    });
+    await fireEvent.press(screen.getByRole('button', { name: 'Open the room' }));
+    expect(mockPush).toHaveBeenCalledWith({ pathname: '/consultations/room', params: { booking: '77' } });
+  });
+
+  test('a session that cannot start says why', async () => {
+    routeGets([call], null, [], settings({ instant_enabled: true }));
+    mockPost.mockRejectedValue(new ApiError(422, 'You already have a session at this time.'));
+    await render(<ManageConsultations />);
+
+    await fireEvent.press(await screen.findByRole('button', { name: 'Start Brand strategy call now' }));
+
+    expect(await screen.findByText('You already have a session at this time.')).toBeTruthy();
+    expect(screen.queryByText('Brand strategy call is live')).toBeNull();
   });
 });

@@ -99,6 +99,7 @@ export type MediaDetail = {
   created_at?: string | null;
   likes_count?: number;
   is_liked?: boolean;
+  is_saved?: boolean;
 };
 
 export type VideoComment = {

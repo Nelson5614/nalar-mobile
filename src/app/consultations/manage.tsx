@@ -1,6 +1,6 @@
 import { router, Stack, useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
-import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Alert, Pressable, ScrollView, Share, StyleSheet, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
 import { Button, ErrorText, Field } from '@/components/ui';
@@ -17,6 +17,25 @@ const hhmm = (time: string) => time.slice(0, 5);
 const blockLabel = (block: AvailabilityBlock) =>
   `${DAY_NAMES[block.day_of_week]} ${hhmm(block.start_time)} to ${hhmm(block.end_time)}`;
 
+type Settings = { min_notice_minutes: number; notice_choices: number[]; instant_enabled: boolean };
+type Instant = { id: number; title: string; price_credits: number; share_url: string };
+
+// Without settings from the server these stand, as on the web: no notice, no Start now.
+const DEFAULT_SETTINGS: Settings = {
+  min_notice_minutes: 0,
+  notice_choices: [0, 15, 30, 60, 120, 240, 720, 1440, 2880],
+  instant_enabled: false,
+};
+
+/** The web manager's words for each notice choice. */
+export function noticeLabel(minutes: number): string {
+  if (minutes === 0) return 'No notice, up to the start time';
+  if (minutes < 60) return `${minutes} minutes`;
+  const hours = minutes / 60;
+  if (hours < 24) return hours === 1 ? '1 hour' : `${hours} hours`;
+  return hours === 24 ? '1 day' : `${hours / 24} days`;
+}
+
 // The web Creator Studio's Consultations tab (ConsultationsManager.vue): the
 // services clients book, where in-person clients come, and the weekly hours
 // any service can be booked in.
@@ -30,6 +49,12 @@ export default function ManageConsultations() {
   const [venueNote, setVenueNote] = useState('');
   const [venueError, setVenueError] = useState('');
   const [savingVenue, setSavingVenue] = useState(false);
+  const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
+  const [noticeNote, setNoticeNote] = useState('');
+  const [noticeError, setNoticeError] = useState('');
+  const [instant, setInstant] = useState<Instant | null>(null);
+  const [instantError, setInstantError] = useState('');
+  const [starting, setStarting] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -50,7 +75,52 @@ export default function ManageConsultations() {
     } catch (e) {
       setError(messageOf(e));
     }
+    try {
+      const response = await api.get<{ data: Partial<Settings> }>('/api/v1/consultations/settings');
+      setSettings((current) => ({ ...current, ...response.data }));
+    } catch {
+      // The defaults stand.
+    }
   }, []);
+
+  async function saveNotice(minutes: number) {
+    const previous = settings.min_notice_minutes;
+    setSettings((current) => ({ ...current, min_notice_minutes: minutes }));
+    setNoticeNote('');
+    setNoticeError('');
+    try {
+      const response = await api.put<{ data: Partial<Settings> }>('/api/v1/consultations/settings', {
+        min_notice_minutes: minutes,
+      });
+      setSettings((current) => ({ ...current, ...response.data }));
+      setNoticeNote('Booking notice saved.');
+    } catch (e) {
+      setSettings((current) => ({ ...current, min_notice_minutes: previous }));
+      setNoticeError(messageOf(e));
+    }
+  }
+
+  async function startNow(service: ConsultationService) {
+    setStarting(service.public_id);
+    setInstantError('');
+    try {
+      const response = await api.post<{ data: Omit<Instant, 'price_credits'> & { price_credits?: number } }>(
+        '/api/v1/consultations/instant',
+        { consultation_offering_id: service.public_id },
+      );
+      setInstant({ ...response.data, price_credits: response.data.price_credits ?? service.price_credits });
+    } catch (e) {
+      setInstant(null);
+      setInstantError(messageOf(e));
+    } finally {
+      setStarting(null);
+    }
+  }
+
+  function shareInstant() {
+    if (!instant) return;
+    Share.share({ message: `Join my ${instant.title} on Nalar: ${instant.share_url}` }).catch(() => {});
+  }
 
   // Read again on return from adding a service or hours.
   useFocusEffect(
@@ -147,6 +217,19 @@ export default function ManageConsultations() {
                       {`${service.mode === 'in_person' ? 'In person' : 'Online'} · ${serviceLength(service.duration_minutes)} · ${service.price_credits} credits`}
                     </ThemedText>
                   </View>
+                  {settings.instant_enabled && service.mode === 'online' ? (
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={`Start ${service.title} now`}
+                      accessibilityState={{ busy: starting === service.public_id }}
+                      disabled={starting !== null}
+                      hitSlop={8}
+                      onPress={() => startNow(service)}>
+                      <ThemedText type="smallBold" style={{ color: theme.primary }}>
+                        {starting === service.public_id ? 'Starting…' : 'Start now'}
+                      </ThemedText>
+                    </Pressable>
+                  ) : null}
                   <Pressable
                     accessibilityRole="button"
                     accessibilityLabel={`Edit ${service.title}`}
@@ -171,6 +254,58 @@ export default function ManageConsultations() {
               ))
             )}
             <Button label="Add service" onPress={() => router.push('/consultations/service')} />
+          </View>
+
+          {instantError ? <ErrorText>{instantError}</ErrorText> : null}
+          {instant ? (
+            <View style={[styles.card, styles.live, { borderColor: theme.primary }]}>
+              <ThemedText type="smallBold">{`${instant.title} is live`}</ThemedText>
+              <ThemedText type="small" themeColor="textSecondary">
+                {`Send this link to anyone you want on the call. They pay ${instant.price_credits} credits to join.`}
+              </ThemedText>
+              <ThemedText type="small" selectable numberOfLines={2}>
+                {instant.share_url}
+              </ThemedText>
+              <Button label="Share link" variant="secondary" onPress={shareInstant} />
+              <Button
+                label="Open the room"
+                onPress={() =>
+                  router.push({ pathname: '/consultations/room', params: { booking: String(instant.id) } })
+                }
+              />
+            </View>
+          ) : null}
+
+          {/* CONSULT-16: how close to the start a client can still book. */}
+          <View style={[styles.card, { borderColor: theme.backgroundElement }]}>
+            <ThemedText type="smallBold">Booking notice</ThemedText>
+            <ThemedText type="small" themeColor="textSecondary">
+              How much warning you need before a booked session starts.
+            </ThemedText>
+            <View style={styles.choices} accessibilityRole="radiogroup" accessibilityLabel="Booking notice">
+              {settings.notice_choices.map((minutes) => {
+                const on = settings.min_notice_minutes === minutes;
+                return (
+                  <Pressable
+                    key={minutes}
+                    accessibilityRole="radio"
+                    accessibilityLabel={noticeLabel(minutes)}
+                    accessibilityState={{ checked: on }}
+                    onPress={() => !on && saveNotice(minutes)}
+                    style={[styles.choice, { borderColor: theme.primary }, on && { backgroundColor: theme.primary }]}>
+                    <ThemedText type="small" style={{ color: on ? '#fff' : theme.primary }}>
+                      {noticeLabel(minutes)}
+                    </ThemedText>
+                  </Pressable>
+                );
+              })}
+            </View>
+            {noticeError ? <ErrorText>{noticeError}</ErrorText> : null}
+            {noticeNote ? (
+              <ThemedText type="small" themeColor="textSecondary">
+                {noticeNote}
+              </ThemedText>
+            ) : null}
           </View>
 
           {showVenue ? (
@@ -249,6 +384,9 @@ export default function ManageConsultations() {
 }
 
 const styles = StyleSheet.create({
+  live: { borderWidth: 2 },
+  choices: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two },
+  choice: { borderWidth: 1, borderRadius: 999, paddingHorizontal: Spacing.three, paddingVertical: Spacing.two },
   content: {
     padding: Spacing.three,
     gap: Spacing.three,

@@ -170,3 +170,12 @@ describe('the Credits tab', () => {
     expect(await screen.findByText('No unlocked content')).toBeTruthy();
   });
 });
+
+// Android draws under the status bar unless a screen keeps clear of it, and
+// the iOS-only scroll inset did nothing there.
+test('Credits starts below the status bar, as Home and Inbox do', async () => {
+  respond({ '/api/v1/settings/credit-packages': packages });
+  await render(<Credits />);
+
+  expect(screen.getByTestId('tab-screen').props.edges).toMatchObject({ top: 'additive', bottom: 'off' });
+});

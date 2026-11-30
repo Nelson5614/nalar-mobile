@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react-native';
 import { Alert, Share } from 'react-native';
 
 import Watch from '@/app/watch/[id]';
@@ -471,7 +471,71 @@ describe('<Watch /> laid out like YouTube', () => {
 
     await fireEvent.press(await screen.findByRole('button', { name: 'Like, 5 likes' }));
 
-    expect(await screen.findByRole('button', { name: 'Unlike, 6 likes' })).toBeTruthy();
+    expect((await screen.findByRole('button', { name: 'Unlike, 6 likes' })).props.accessibilityState).toMatchObject({
+      selected: true,
+    });
+  });
+
+  // Long videos can be kept for later too, as Sparks can (SAVE-01).
+  test('saving keeps the video for later, and pressing again lets it go', async () => {
+    serve();
+    let saved = false;
+    mockPost.mockImplementation(async (path: string) => {
+      if (path !== '/api/v1/media/4/toggle-save') return {};
+      saved = !saved;
+      return { is_saved: saved, save_count: saved ? 1 : 0 };
+    });
+    await render(<Watch />);
+
+    await fireEvent.press(await screen.findByRole('button', { name: 'Save' }));
+    expect(mockPost).toHaveBeenCalledWith('/api/v1/media/4/toggle-save');
+    expect((await screen.findByRole('button', { name: 'Saved' })).props.accessibilityState).toMatchObject({
+      selected: true,
+    });
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Saved' }));
+    expect(await screen.findByRole('button', { name: 'Save' })).toBeTruthy();
+  });
+
+  test('a video already saved opens as saved', async () => {
+    serve(video({ is_saved: true }));
+    await render(<Watch />);
+
+    expect(await screen.findByRole('button', { name: 'Saved' })).toBeTruthy();
+  });
+
+  // MEDIA-14: the viewer chooses a quality, as on YouTube.
+  test('choosing a quality plays the video capped at it, and Auto lets it adapt again', async () => {
+    serve();
+    await render(<Watch />);
+    expect(await screen.findByText(/^playing https:\/\/stream.mux.com\/pb-1.m3u8 /)).toBeTruthy();
+
+    // The app's own sheet: Android's dialog showed three of these six at most.
+    await fireEvent.press(screen.getByRole('button', { name: 'Quality, Auto' }));
+    const sheet = screen.getByTestId('options-sheet');
+    for (const name of ['Auto', '1080p', '720p', '480p', '360p', 'Cancel']) {
+      expect(within(sheet).getByRole('button', { name })).toBeTruthy();
+    }
+    await fireEvent.press(within(sheet).getByRole('button', { name: '480p' }));
+
+    expect(await screen.findByText(/^playing https:\/\/stream.mux.com\/pb-1.m3u8\?max_resolution=480p /)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Quality, 480p' })).toBeTruthy();
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Quality, 480p' }));
+    await fireEvent.press(within(screen.getByTestId('options-sheet')).getByRole('button', { name: 'Auto' }));
+    expect(await screen.findByText(/^playing https:\/\/stream.mux.com\/pb-1.m3u8 /)).toBeTruthy();
+  });
+
+  test('the quality menu closes with Cancel and keeps the quality', async () => {
+    serve();
+    await render(<Watch />);
+    await screen.findByText(/^playing /);
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Quality, Auto' }));
+    await fireEvent.press(within(screen.getByTestId('options-sheet')).getByRole('button', { name: 'Cancel' }));
+
+    expect(screen.queryByTestId('options-sheet')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Quality, Auto' })).toBeTruthy();
   });
 
   test('share hands the link to the phone’s share sheet', async () => {

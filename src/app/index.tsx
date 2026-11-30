@@ -1,9 +1,10 @@
-import { Redirect } from 'expo-router';
+import { Redirect, type Href } from 'expo-router';
 import { useState } from 'react';
 import { ActivityIndicator } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
 import { Button, Screen } from '@/components/ui';
+import { pendingLink } from '@/lib/deep-link';
 import { useSession } from '@/lib/session';
 
 /**
@@ -38,6 +39,15 @@ export default function Index() {
         />
       </Screen>
     );
+  }
+
+  // A link tapped while signed out has waited through sign-in (LINK-03).
+  if (launch.route === 'home') {
+    const waiting = pendingLink.peek();
+    if (waiting) {
+      pendingLink.clear();
+      return <Redirect href={waiting as Href} />;
+    }
   }
 
   return <Redirect href={`/${launch.route}`} />;

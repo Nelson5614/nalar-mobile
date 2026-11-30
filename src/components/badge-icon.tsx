@@ -1,10 +1,10 @@
-import { SymbolView, type SymbolViewProps } from 'expo-symbols';
+import { SymbolView, type IconName } from '@/components/icon';
 import { StyleSheet, View } from 'react-native';
 
 type Design = {
   /** 1 is the first badge a creator earns; each step up is rarer and more ornate. */
   tier: number;
-  symbol: SymbolViewProps['name'];
+  symbol: IconName;
   glyph: string;
   face: string;
   /** A metal rim around the face. The entry badge is a plain seal without one. */

@@ -1,11 +1,13 @@
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 
 import LiveStreams from '@/app/streams';
+import { LIVE_POLL_MS } from '@/components/live-now';
 import { ApiError } from '@/lib/api';
 
 const mockGet = jest.fn();
 const mockPush = jest.fn();
 let mockOnChange: (() => void) | null = null;
+let mockNoRealtime = false;
 
 jest.mock('@/lib/session', () => ({
   api: { get: (...args: unknown[]) => mockGet(...args) },
@@ -14,6 +16,7 @@ jest.mock('@/lib/session', () => ({
 
 jest.mock('@/lib/realtime', () => ({
   watchLiveStreams: (_config: unknown, onChange: () => void) => {
+    if (mockNoRealtime) return null;
     mockOnChange = onChange;
     return jest.fn();
   },
@@ -43,6 +46,7 @@ const url = (n: number) => `/api/v1/streams/discover?status=live&per_page=20&pag
 beforeEach(() => {
   jest.clearAllMocks();
   mockOnChange = null;
+  mockNoRealtime = false;
 });
 
 // The web's Discover page: everyone live now, a page at a time.
@@ -83,6 +87,22 @@ describe('<LiveStreams />', () => {
 
     expect(await screen.findByText('Stream 44')).toBeTruthy();
     expect(screen.queryByText('Stream 41')).toBeNull();
+  });
+
+  // With no realtime, the list checked once and never again.
+  test('without realtime, the list checks again every 30 seconds', async () => {
+    jest.useFakeTimers();
+    mockNoRealtime = true;
+    mockGet.mockResolvedValueOnce(page([live(41)])).mockResolvedValue(page([live(41), live(44)]));
+    await render(<LiveStreams />);
+    expect(await screen.findByText('Stream 41')).toBeTruthy();
+
+    await act(async () => {
+      jest.advanceTimersByTime(LIVE_POLL_MS);
+    });
+
+    expect(await screen.findByText('Stream 44')).toBeTruthy();
+    jest.useRealTimers();
   });
 
   test('with nobody live, it says so', async () => {

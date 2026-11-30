@@ -1,5 +1,5 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
-import { Alert } from 'react-native';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react-native';
+import { Alert, StyleSheet } from 'react-native';
 
 import StreamBroadcast from '@/app/stream/broadcast';
 import NewStream from '@/app/stream/new';
@@ -19,6 +19,7 @@ jest.mock('@/lib/session', () => ({
   api: {
     get: (...args: unknown[]) => mockGet(...args),
     post: (...args: unknown[]) => mockPost(...args),
+    patch: (...args: unknown[]) => mockPatch(...args),
   },
 }));
 
@@ -36,28 +37,39 @@ jest.mock('expo-router', () => ({
 jest.mock('expo-web-browser', () => ({ openBrowserAsync: jest.fn() }));
 
 const mockKeepAwake = jest.fn();
+const mockCamera = jest.fn();
+const mockPatch = jest.fn();
+let mockRoomProps: { video?: boolean; audio?: boolean } = {};
+let mockCameraOn = true;
 jest.mock('expo-keep-awake', () => ({ useKeepAwake: (...args: unknown[]) => mockKeepAwake(...args) }));
 
 jest.mock('@livekit/react-native', () => ({
   registerGlobals: jest.fn(),
   AudioSession: { startAudioSession: jest.fn(), stopAudioSession: jest.fn() },
-  LiveKitRoom: ({ children }: { children: React.ReactNode }) => children,
+  LiveKitRoom: ({ children, ...props }: { children: React.ReactNode; video?: boolean; audio?: boolean }) => {
+    mockRoomProps = props;
+    return children;
+  },
   useConnectionState: () => mockState,
   useTracks: () => mockTracks,
   useLocalParticipant: () => ({
     localParticipant: {
       setMicrophoneEnabled: jest.fn(),
-      setCameraEnabled: jest.fn(),
+      setCameraEnabled: (...args: unknown[]) => mockCamera(...args),
       getTrackPublication: () => undefined,
+      name: 'Sarah Creator',
+      metadata: JSON.stringify({ avatar: 'https://cdn.nalar.africa/sarah.jpg' }),
     },
     isMicrophoneEnabled: true,
-    isCameraEnabled: true,
+    isCameraEnabled: mockCameraOn,
   }),
   isTrackReference: () => true,
+  useIsMuted: () => false,
+  useIsSpeaking: () => false,
   VideoTrack: () => null,
 }));
 jest.mock('livekit-client', () => ({
-  Track: { Source: { Camera: 'camera' } },
+  Track: { Source: { Camera: 'camera', Microphone: 'microphone' } },
   ConnectionState: { Connected: 'connected', Connecting: 'connecting', Reconnecting: 'reconnecting' },
 }));
 
@@ -85,6 +97,8 @@ const earnings = { credit_value_lsl: 1, platform_fee_percentage: 25, sale_fees: 
 beforeEach(() => {
   jest.clearAllMocks();
   mockParams = {};
+  mockCameraOn = true;
+  mockRoomProps = {};
   mockState = 'connected';
   mockCanGoBack = true;
   mockTracks = [creatorTrack];
@@ -165,6 +179,37 @@ describe('broadcasting', () => {
     expect(screen.getByRole('button', { name: 'Go live' })).toBeTruthy();
   });
 
+  // The owner: the camera is off until the creator turns it on.
+  test('a broadcast opens with the camera off and the microphone on', async () => {
+    mockPost.mockResolvedValueOnce({ data: { token: 'jwt', livekit_host: 'wss://live.test', room: 'stream-41' } });
+    await render(<StreamBroadcast />);
+
+    await screen.findByRole('button', { name: 'Go live' });
+    expect(mockRoomProps.video).toBe(false);
+    expect(mockRoomProps.audio).toBe(true);
+  });
+
+  // Alone on camera the screen drew the camera directly, so turning it off
+  // left its last frame. It shows the creator's picture instead (MOBILE-18).
+  test('alone with the camera off, the creator sees their picture, not a frozen frame', async () => {
+    mockCameraOn = false;
+    mockPost.mockResolvedValueOnce({ data: { token: 'jwt', livekit_host: 'wss://live.test', room: 'stream-41' } });
+    await render(<StreamBroadcast />);
+
+    expect(await screen.findByTestId('avatar-photo-Sarah Creator')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Turn camera on' })).toBeTruthy();
+  });
+
+  // The panel room had a camera button; the creator's own screen did not.
+  test('the creator turns their camera off and on', async () => {
+    mockPost.mockResolvedValueOnce({ data: { token: 'jwt', livekit_host: 'wss://live.test', room: 'stream-41' } });
+    await render(<StreamBroadcast />);
+
+    await fireEvent.press(await screen.findByRole('button', { name: 'Turn camera off' }));
+
+    expect(mockCamera).toHaveBeenCalledWith(false);
+  });
+
   // STREAM-47: a phone set down must not lock and freeze the stream for viewers.
   test('the screen stays awake while broadcasting', async () => {
     mockPost.mockResolvedValueOnce({ data: { token: 'jwt', livekit_host: 'wss://live.test', room: 'stream-41' } });
@@ -186,6 +231,8 @@ describe('broadcasting', () => {
 
     await fireEvent.press(goLive);
     expect(await screen.findByText('chat for 41 live=true overlay=true', {}, { timeout: 5000 })).toBeTruthy();
+    // The keyboard covered the creator's reply box: the chat sits inside what lifts it.
+    expect(within(screen.getByTestId('keyboard-lift')).getByText('chat for 41 live=true overlay=true')).toBeTruthy();
   }, 10000);
 
   // FEATURE_PLAN.md §14 decision 17: viewers ask to join, the creator decides.
@@ -216,6 +263,48 @@ describe('broadcasting', () => {
     expect(await screen.findByText('Thabo Guest')).toBeTruthy();
     expect(screen.getByText('Sarah Creator (you)')).toBeTruthy();
   });
+
+  // The owner: with guests, the screen splits, the panel above and the chat
+  // below, instead of chat messages crowding over the cameras.
+  test('with guests on, the cameras take the top half and the chat the bottom half', async () => {
+    mockTracks = [creatorTrack, { participant: { identity: '9', name: 'Thabo Guest', isLocal: false } }];
+    mockPost
+      .mockResolvedValueOnce({ data: { token: 'jwt', livekit_host: 'wss://live.test', room: 'stream-41' } })
+      .mockResolvedValueOnce({ data: { status: 'created' } });
+    mockGet.mockResolvedValue({ data: { id: 41, status: 'live' } });
+    await render(<StreamBroadcast />);
+
+    await fireEvent.press(await screen.findByRole('button', { name: 'Go live' }));
+    const chat = await screen.findByTestId('split-chat', {}, { timeout: 5000 });
+
+    expect(within(chat).getByText('chat for 41 live=true overlay=true')).toBeTruthy();
+    // One column, as in a guest's room: the cameras take what the chat leaves,
+    // and the chat sizes itself (all of it until the first message).
+    expect(StyleSheet.flatten(chat.props.style).flex).toBeUndefined();
+    expect(StyleSheet.flatten(screen.getByTestId('split-cameras').props.style).flex).toBe(1);
+  }, 10000);
+
+  // The owner: the creator decides whether viewers may chat, while live.
+  test('the creator turns the chat off and on again', async () => {
+    mockPost
+      .mockResolvedValueOnce({ data: { token: 'jwt', livekit_host: 'wss://live.test', room: 'stream-41' } })
+      .mockResolvedValueOnce({ data: { status: 'created' } });
+    mockGet.mockResolvedValue({ data: { id: 41, status: 'live', chat_enabled: true } });
+    mockPatch.mockImplementation(async (_path: string, body: { chat_enabled: boolean }) => ({
+      data: { id: 41, status: 'live', chat_enabled: body.chat_enabled },
+    }));
+    await render(<StreamBroadcast />);
+    await fireEvent.press(await screen.findByRole('button', { name: 'Go live' }));
+    expect(await screen.findByText('chat for 41 live=true overlay=true', {}, { timeout: 5000 })).toBeTruthy();
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Turn chat off' }));
+    expect(mockPatch).toHaveBeenCalledWith('/api/v1/creator/streams/41', { chat_enabled: false });
+    expect(screen.queryByText(/chat for 41/)).toBeNull();
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Turn chat on' }));
+    expect(mockPatch).toHaveBeenCalledWith('/api/v1/creator/streams/41', { chat_enabled: true });
+    expect(await screen.findByText('chat for 41 live=true overlay=true')).toBeTruthy();
+  }, 10000);
 
   test('going live puts the camera on air and shows LIVE once Mux sees it', async () => {
     mockPost

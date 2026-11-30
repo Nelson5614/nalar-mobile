@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, within } from '@testing-library/react-native';
 import { Alert } from 'react-native';
 
 import Conversation, { mergeLatest } from '@/app/conversation/[id]';
@@ -135,6 +135,14 @@ describe('<Conversation />', () => {
       reply_to_id: null,
     });
     expect(screen.getByLabelText('Message').props.value).toBe('');
+  });
+
+  // On Android the keyboard covered the box being typed in.
+  test('the message box rises above the keyboard', async () => {
+    await openThread([message(1, 'Hello')]);
+    await screen.findByText('Hello');
+
+    expect(within(screen.getByTestId('keyboard-lift')).getByLabelText('Message')).toBeTruthy();
   });
 
   test('a message the recipient blocks keeps the text and says why', async () => {

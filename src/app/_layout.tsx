@@ -3,6 +3,7 @@ import * as SplashScreen from 'expo-splash-screen';
 import { useEffect } from 'react';
 import { useColorScheme } from 'react-native';
 
+import { CallProvider } from '@/components/call';
 import { SessionProvider, useSession } from '@/lib/session';
 
 SplashScreen.preventAutoHideAsync();
@@ -14,7 +15,13 @@ function Navigator() {
     if (launch) SplashScreen.hideAsync();
   }, [launch]);
 
-  return <Stack screenOptions={{ headerShown: false }} />;
+  // A video call sits above every screen, so it can shrink to a floating
+  // window while the person carries on in the app.
+  return (
+    <CallProvider>
+      <Stack screenOptions={{ headerShown: false }} />
+    </CallProvider>
+  );
 }
 
 export default function RootLayout() {

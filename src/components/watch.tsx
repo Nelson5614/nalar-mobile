@@ -1,14 +1,16 @@
 import { Image } from 'expo-image';
 import { router } from 'expo-router';
-import { SymbolView, type SymbolViewProps } from 'expo-symbols';
+import { SymbolView, type IconName } from '@/components/icon';
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, Share, StyleSheet, TextInput, View } from 'react-native';
 
+import { OptionsSheet } from '@/components/options-sheet';
 import { ThemedText } from '@/components/themed-text';
 import { Avatar, ErrorText } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { ApiError } from '@/lib/api';
+import { QUALITIES, type Quality } from '@/lib/playback';
 import { api } from '@/lib/session';
 import { compactCount, shortDate, timeAgo } from '@/lib/time';
 import type { MediaDetail, RelatedVideo, VideoComment } from '@/lib/types';
@@ -25,7 +27,20 @@ type ReplyTarget = { rootId: number; name: string; mention: boolean };
  * Under the player, in YouTube's order: title and stats, the channel, the
  * action row, the description, then comments. Up next follows on its own.
  */
-export function VideoDetails({ media, me, onMessage }: { media: MediaDetail; me: Me; onMessage: () => void }) {
+export function VideoDetails({
+  media,
+  me,
+  onMessage,
+  quality = 'auto',
+  onQuality,
+}: {
+  media: MediaDetail;
+  me: Me;
+  onMessage: () => void;
+  quality?: Quality;
+  // Only while the video plays: a locked or preparing one has nothing to choose.
+  onQuality?: (quality: Quality) => void;
+}) {
   const theme = useTheme();
   const [expanded, setExpanded] = useState(false);
   const stats = [plural(media.views ?? 0, 'view', 'views'), shortDate(media.created_at)].filter(Boolean).join(' · ');
@@ -47,7 +62,7 @@ export function VideoDetails({ media, me, onMessage }: { media: MediaDetail; me:
       </View>
 
       <ChannelRow creator={media.creator} me={me} />
-      <ActionRow media={media} me={me} onMessage={onMessage} />
+      <ActionRow media={media} me={me} onMessage={onMessage} quality={quality} onQuality={onQuality} />
 
       {media.description ? (
         <Pressable
@@ -149,15 +164,43 @@ function ChannelRow({ creator, me }: { creator: MediaDetail['creator']; me: Me }
   );
 }
 
-function ActionRow({ media, me, onMessage }: { media: MediaDetail; me: Me; onMessage: () => void }) {
+const qualityLabel = (quality: Quality) => (quality === 'auto' ? 'Auto' : quality);
+
+function ActionRow({
+  media,
+  me,
+  onMessage,
+  quality,
+  onQuality,
+}: {
+  media: MediaDetail;
+  me: Me;
+  onMessage: () => void;
+  quality: Quality;
+  onQuality?: (quality: Quality) => void;
+}) {
+  // The app's own sheet: Android's dialog shows three buttons at most, and this
+  // menu has six.
+  const [choosingQuality, setChoosingQuality] = useState(false);
+
   const [liked, setLiked] = useState(Boolean(media.is_liked));
   const [likes, setLikes] = useState(media.likes_count ?? 0);
+  const [saved, setSaved] = useState(Boolean(media.is_saved));
 
   async function like() {
     try {
       const result = await api.post<{ action: string; likes_count: number }>(`/api/v1/media/${media.id}/toggle-like`);
       setLiked(result.action === 'liked');
       setLikes(result.likes_count);
+    } catch {
+      // Nothing changed on the server, so nothing changes here.
+    }
+  }
+
+  async function save() {
+    try {
+      const result = await api.post<{ is_saved: boolean }>(`/api/v1/media/${media.id}/toggle-save`);
+      setSaved(result.is_saved);
     } catch {
       // Nothing changed on the server, so nothing changes here.
     }
@@ -177,14 +220,41 @@ function ActionRow({ media, me, onMessage }: { media: MediaDetail; me: Me; onMes
       {me ? (
         <Chip
           icon={liked ? 'hand.thumbsup.fill' : 'hand.thumbsup'}
+          active={liked}
           label={compactCount(likes)}
           a11y={`${liked ? 'Unlike' : 'Like'}, ${plural(likes, 'like', 'likes')}`}
           onPress={like}
         />
       ) : null}
+      {me ? (
+        <Chip
+          icon={saved ? 'bookmark.fill' : 'bookmark'}
+          active={saved}
+          label={saved ? 'Saved' : 'Save'}
+          a11y={saved ? 'Saved' : 'Save'}
+          onPress={save}
+        />
+      ) : null}
       <Chip icon="square.and.arrow.up" label="Share" a11y="Share" onPress={share} />
+      {onQuality ? (
+        <Chip
+          icon="slider.horizontal.3"
+          label={qualityLabel(quality)}
+          a11y={`Quality, ${qualityLabel(quality)}`}
+          onPress={() => setChoosingQuality(true)}
+        />
+      ) : null}
       {me && me.id !== media.creator.id ? (
         <Chip icon="bubble.left" label="Message" a11y="Message" onPress={onMessage} />
+      ) : null}
+      {choosingQuality ? (
+        <OptionsSheet
+          visible
+          title="Video quality"
+          message="Auto adjusts to your connection. A lower quality uses less data."
+          options={QUALITIES.map((option) => ({ text: qualityLabel(option), onPress: () => onQuality?.(option) }))}
+          onClose={() => setChoosingQuality(false)}
+        />
       ) : null}
     </ScrollView>
   );
@@ -192,24 +262,29 @@ function ActionRow({ media, me, onMessage }: { media: MediaDetail; me: Me; onMes
 
 function Chip({
   icon,
+  active = false,
   label,
   a11y,
   onPress,
 }: {
-  icon: SymbolViewProps['name'];
+  icon: IconName;
+  active?: boolean;
   label: string;
   a11y: string;
   onPress: () => void;
 }) {
   const theme = useTheme();
 
+  // On (liked, saved) shows in the brand colour: Android draws the same glyph
+  // whether on or off.
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={a11y}
+      accessibilityState={{ selected: active }}
       onPress={onPress}
       style={({ pressed }) => [styles.pill, { backgroundColor: theme.backgroundElement }, pressed && { opacity: 0.7 }]}>
-      <SymbolView name={icon} size={16} tintColor={theme.text} />
+      <SymbolView name={icon} size={16} tintColor={active ? theme.primary : theme.text} />
       <ThemedText type="smallBold">{label}</ThemedText>
     </Pressable>
   );

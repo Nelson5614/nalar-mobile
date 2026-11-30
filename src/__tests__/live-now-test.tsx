@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 
-import { LiveNow, thumbnailFor } from '@/components/live-now';
+import { LIVE_POLL_MS, LiveNow, thumbnailFor } from '@/components/live-now';
 
 const mockGet = jest.fn();
 const mockPush = jest.fn();
@@ -128,6 +128,24 @@ describe('<LiveNow />', () => {
 
     await view.unmount();
     expect(mockLeave).toHaveBeenCalled();
+  });
+
+  // The owner went live from a phone and Home never showed it: with no realtime
+  // the row loaded once and never looked again.
+  test('without realtime, a creator going live appears within the next check', async () => {
+    jest.useFakeTimers();
+    mockRealtime = undefined;
+    mockGet.mockResolvedValueOnce(list()).mockResolvedValue(list(live(43)));
+    await render(<LiveNow />);
+    await act(async () => {});
+    expect(screen.queryByText('Stream 43')).toBeNull();
+
+    await act(async () => {
+      jest.advanceTimersByTime(LIVE_POLL_MS);
+    });
+
+    expect(await screen.findByText('Stream 43')).toBeTruthy();
+    jest.useRealTimers();
   });
 
   test('without realtime on the server, the row still loads', async () => {

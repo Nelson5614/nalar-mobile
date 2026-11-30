@@ -1,5 +1,4 @@
 import { router, useFocusEffect } from 'expo-router';
-import { SymbolView, type SymbolViewProps } from 'expo-symbols';
 import { useVideoPlayer, VideoView } from 'expo-video';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
@@ -13,7 +12,10 @@ import {
   View,
   useWindowDimensions,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { SymbolView, type IconName } from '@/components/icon';
+import { fitFor } from '@/components/protected-video';
 import { ThemedText } from '@/components/themed-text';
 import { Avatar, ErrorText } from '@/components/ui';
 import { Comments } from '@/components/watch';
@@ -31,9 +33,26 @@ const withStream = (sparks: Spark[]) => sparks.filter((spark) => spark.mux_playb
 const fetchSparks = (cursor?: string | null) =>
   api.get<SparksPage>(cursor ? `/api/v1/sparks?cursor=${encodeURIComponent(cursor)}` : '/api/v1/sparks');
 
-type Me = { id: number; name: string; profile_photo_url?: string | null } | null;
+export type SparkViewer = { id: number; name: string; profile_photo_url?: string | null } | null;
+type Me = SparkViewer;
 
 export default function Sparks() {
+  return <SparkFeed fetchPage={fetchSparks} emptyText="No Sparks yet. Short videos from creators will show up here." />;
+}
+
+/**
+ * Sparks one above another, a swipe up for the next: the Sparks tab, and a
+ * viewer's saved Sparks. `fetchPage` returns a page and the cursor for more.
+ */
+export function SparkFeed({
+  fetchPage,
+  emptyText,
+}: {
+  fetchPage: (cursor?: string | null) => Promise<SparksPage>;
+  emptyText: string;
+}) {
+  // Read once: the feed's source does not change while it is open.
+  const fetchRef = useRef(fetchPage);
   const window = useWindowDimensions();
   const { launch } = useSession();
   const signedIn = launch?.route === 'home' ? launch : null;
@@ -54,7 +73,8 @@ export default function Sparks() {
 
   useEffect(() => {
     let cancelled = false;
-    fetchSparks()
+    fetchRef
+      .current()
       .then((page) => {
         if (cancelled) return;
         setSparks(withStream(page.data));
@@ -86,43 +106,48 @@ export default function Sparks() {
 
   async function loadMore() {
     if (!cursor) return;
-    const page = await fetchSparks(cursor).catch(() => null);
+    const page = await fetchRef.current(cursor).catch(() => null);
     if (!page) return;
     setSparks((current) => [...current, ...withStream(page.data)]);
     setCursor(page.next_cursor);
   }
 
+  // Every tab starts below the status bar, so a Spark's top is not hidden
+  // under the clock and battery; the black above it matches the video.
   if (loading || error || sparks.length === 0) {
     return (
-      <View style={[styles.fill, styles.centered]}>
+      <SafeAreaView testID="tab-screen" edges={['top']} style={[styles.fill, styles.centered]}>
         {loading ? (
           <ActivityIndicator color="#fff" />
         ) : error ? (
           <ErrorText>{error}</ErrorText>
         ) : (
-          <ThemedText style={styles.light}>No Sparks yet. Short videos from creators will show up here.</ThemedText>
+          <ThemedText style={styles.light}>{emptyText}</ThemedText>
         )}
-      </View>
+      </SafeAreaView>
     );
   }
 
   return (
-    <View style={styles.fill} onLayout={(e) => setHeight(e.nativeEvent.layout.height)}>
-      <FlatList
-        data={sparks}
-        keyExtractor={(spark) => String(spark.id)}
-        renderItem={({ item, index }) => (
-          <SparkItem spark={item} height={height} active={focused && index === activeIndex} me={me} />
-        )}
-        pagingEnabled
-        showsVerticalScrollIndicator={false}
-        getItemLayout={(_, index) => ({ length: height, offset: height * index, index })}
-        onViewableItemsChanged={onViewableItemsChanged}
-        viewabilityConfig={VIEWABILITY}
-        onEndReached={loadMore}
-        onEndReachedThreshold={1}
-      />
-    </View>
+    <SafeAreaView testID="tab-screen" edges={['top']} style={styles.fill}>
+      <View style={styles.fill} onLayout={(e) => setHeight(e.nativeEvent.layout.height)}>
+        <FlatList
+          testID="spark-feed"
+          data={sparks}
+          keyExtractor={(spark) => String(spark.id)}
+          renderItem={({ item, index }) => (
+            <SparkItem spark={item} height={height} active={focused && index === activeIndex} me={me} />
+          )}
+          pagingEnabled
+          showsVerticalScrollIndicator={false}
+          getItemLayout={(_, index) => ({ length: height, offset: height * index, index })}
+          onViewableItemsChanged={onViewableItemsChanged}
+          viewabilityConfig={VIEWABILITY}
+          onEndReached={loadMore}
+          onEndReachedThreshold={1}
+        />
+      </View>
+    </SafeAreaView>
   );
 }
 
@@ -131,7 +156,7 @@ export default function Sparks() {
  * creator, caption and views along the bottom. Counts come from the server on
  * every press, so the rail never drifts from what everyone else sees.
  */
-function SparkItem({ spark, height, active, me }: { spark: Spark; height: number; active: boolean; me: Me }) {
+export function SparkItem({ spark, height, active, me }: { spark: Spark; height: number; active: boolean; me: Me }) {
   const player = useVideoPlayer(streamUrl(spark.mux_playback_id!), (p) => {
     p.loop = true;
   });
@@ -144,6 +169,15 @@ function SparkItem({ spark, height, active, me }: { spark: Spark; height: number
   const [comments, setComments] = useState(spark.comment_count ?? 0);
   const [commentsOpen, setCommentsOpen] = useState(false);
   const viewed = useRef(false);
+  const [size, setSize] = useState<{ width: number; height: number } | undefined>(undefined);
+
+  // A portrait Spark fills the screen, as on TikTok; a landscape one is shown
+  // whole, rather than cropped to a zoomed-in sliver.
+  useEffect(() => {
+    const subscription = player.addListener('videoTrackChange', ({ videoTrack }) => setSize(videoTrack?.size));
+    return () => subscription.remove();
+  }, [player]);
+  const fit = size ? fitFor(size) : 'cover';
 
   // A tap pauses, a second plays again. Swiping away and back starts it fresh,
   // so a pause belongs to this visit only (React's "adjust state on a prop
@@ -207,7 +241,7 @@ function SparkItem({ spark, height, active, me }: { spark: Spark; height: number
       <VideoView
         player={player}
         style={StyleSheet.absoluteFill}
-        contentFit="cover"
+        contentFit={fit}
         nativeControls={false}
         // iOS offers Live Text on a paused frame; on a Spark it is only in the way.
         allowsVideoFrameAnalysis={false}
@@ -223,12 +257,14 @@ function SparkItem({ spark, height, active, me }: { spark: Spark; height: number
         <View style={styles.rail}>
           <RailButton
             icon={liked ? 'hand.thumbsup.fill' : 'hand.thumbsup'}
+            active={liked}
             label={compactCount(likes)}
             a11y={`${liked ? 'Unlike' : 'Like'}, ${plural(likes, 'like', 'likes')}`}
             onPress={() => react('like')}
           />
           <RailButton
             icon={disliked ? 'hand.thumbsdown.fill' : 'hand.thumbsdown'}
+            active={disliked}
             a11y={disliked ? 'Undo dislike' : 'Dislike'}
             onPress={() => react('dislike')}
           />
@@ -240,6 +276,7 @@ function SparkItem({ spark, height, active, me }: { spark: Spark; height: number
           />
           <RailButton
             icon={saved ? 'bookmark.fill' : 'bookmark'}
+            active={saved}
             label={compactCount(saves)}
             a11y={`${saved ? 'Saved' : 'Save'}, ${plural(saves, 'save', 'saves')}`}
             onPress={save}
@@ -340,13 +377,19 @@ function Caption({ text, maxHeight }: { text: string; maxHeight: number }) {
   );
 }
 
+// A liked, disliked or saved button turns this colour. Android draws the same
+// glyph whether on or off, so the colour is what shows the state there.
+const RAIL_ON = '#2DD4BF';
+
 function RailButton({
   icon,
+  active = false,
   label,
   a11y,
   onPress,
 }: {
-  icon: SymbolViewProps['name'];
+  icon: IconName;
+  active?: boolean;
   label?: string;
   a11y: string;
   onPress: () => void;
@@ -355,10 +398,11 @@ function RailButton({
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={a11y}
+      accessibilityState={{ selected: active }}
       onPress={onPress}
       hitSlop={6}
       style={styles.railButton}>
-      <SymbolView name={icon} size={30} tintColor="#fff" />
+      <SymbolView name={icon} size={30} tintColor={active ? RAIL_ON : '#fff'} />
       {label ? (
         <ThemedText type="smallBold" style={[styles.light, styles.shadow]}>
           {label}

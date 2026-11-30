@@ -1,10 +1,11 @@
 import { Image } from 'expo-image';
 import { Redirect, router } from 'expo-router';
-import { SymbolView, type SymbolViewProps } from 'expo-symbols';
 import * as WebBrowser from 'expo-web-browser';
 import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, AppState, FlatList, Pressable, RefreshControl, StyleSheet, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { SymbolView, type IconName } from '@/components/icon';
 import { ThemedText } from '@/components/themed-text';
 import { Button, ErrorText } from '@/components/ui';
 import { MaxContentWidth, Spacing } from '@/constants/theme';
@@ -57,7 +58,7 @@ export default function Credits() {
   const { launch, reload } = useSession();
   const signedIn = launch?.route === 'home' ? launch : null;
   const topUpUrl = signedIn?.config.top_up?.link_enabled?.[PLATFORM] ? signedIn.config.top_up.url : undefined;
-  const tabs: { key: Tab; label: string; icon: SymbolViewProps['name'] }[] = [
+  const tabs: { key: Tab; label: string; icon: IconName }[] = [
     ...(topUpUrl ? [{ key: 'buy' as const, label: 'Buy credits', icon: 'creditcard' as const }] : []),
     { key: 'history', label: 'History', icon: 'clock' },
     { key: 'unlocked', label: 'Unlocked', icon: 'lock.open' },
@@ -229,14 +230,15 @@ export default function Credits() {
     </View>
   );
 
+  // A tab has no header, so the screen keeps itself clear of the status bar;
+  // the iOS-only scroll inset did nothing on Android.
   return (
-    <View style={[styles.fill, { backgroundColor: theme.background }]}>
+    <SafeAreaView testID="tab-screen" edges={['top']} style={[styles.fill, { backgroundColor: theme.background }]}>
       <FlatList<CreditTransaction | UnlockedItem>
         key={tab}
         testID="credits-list"
         data={tab === 'history' ? (transactions ?? []) : tab === 'unlocked' ? (unlocked ?? []) : []}
         keyExtractor={(item) => String(item.id)}
-        contentInsetAdjustmentBehavior="automatic"
         contentContainerStyle={styles.list}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} />}
         onEndReached={loadMore}
@@ -264,7 +266,7 @@ export default function Credits() {
           )
         }
       />
-    </View>
+    </SafeAreaView>
   );
 }
 
@@ -323,7 +325,7 @@ function UnlockedCard({ item }: { item: UnlockedItem }) {
   );
 }
 
-function Empty({ icon, title, body }: { icon: SymbolViewProps['name']; title: string; body: string }) {
+function Empty({ icon, title, body }: { icon: IconName; title: string; body: string }) {
   const theme = useTheme();
 
   return (

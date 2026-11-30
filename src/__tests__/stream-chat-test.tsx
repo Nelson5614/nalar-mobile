@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react-native';
-import { Alert } from 'react-native';
+import { Alert, Dimensions, StyleSheet } from 'react-native';
 
 import { CHAT_POLL_MS, StreamChat } from '@/components/stream-chat';
 import { ApiError } from '@/lib/api';
@@ -50,7 +50,14 @@ afterEach(() => jest.useRealTimers());
 describe('<StreamChat /> moderation', () => {
   const moderating = (...messages: object[]) => ({ messages, has_more: false, can_moderate: true });
 
+  // The moderation menu is the app's own sheet (Android's dialog showed three
+  // buttons at most, so Cancel went missing); unpinning keeps a two-button dialog.
   async function choose(option: string) {
+    const sheet = screen.queryByTestId('options-sheet');
+    if (sheet) {
+      await fireEvent.press(within(sheet).getByRole('button', { name: option }));
+      return;
+    }
     const calls = (Alert.alert as jest.Mock).mock.calls;
     const buttons = calls[calls.length - 1][2] as { text: string; onPress?: () => void }[];
     await act(async () => buttons.find((b) => b.text === option)?.onPress?.());
@@ -79,7 +86,9 @@ describe('<StreamChat /> moderation', () => {
     await render(<StreamChat streamId={41} live overlay />);
 
     await fireEvent.press(await screen.findByRole('button', { name: 'Thabo Fan: rude. Tap to moderate' }));
-    expect(Alert.alert).toHaveBeenCalledWith('Thabo Fan', 'rude', expect.any(Array));
+    const sheet = screen.getByTestId('options-sheet');
+    expect(within(sheet).getByText('Thabo Fan')).toBeTruthy();
+    expect(within(sheet).getByText('rude')).toBeTruthy();
     await choose('Ban from this chat');
 
     expect(mockPost).toHaveBeenCalledWith('/api/v1/streams/chat/1/moderate', {
@@ -112,10 +121,23 @@ describe('<StreamChat /> moderation', () => {
     await fireEvent.press(
       await screen.findByRole('button', { name: 'Sarah Creator: Thanks for coming. Tap to moderate' }),
     );
-    const options = (Alert.alert as jest.Mock).mock.calls[0][2].map((b: { text: string }) => b.text);
-    expect(options).toContain('Pin message');
-    expect(options).not.toContain('Ban from this chat');
+    const sheet = screen.getByTestId('options-sheet');
+    expect(within(sheet).getByRole('button', { name: 'Pin message' })).toBeTruthy();
+    expect(within(sheet).queryByRole('button', { name: 'Ban from this chat' })).toBeNull();
     expect(screen.getAllByRole('button', { name: /Tap to moderate/ })).toHaveLength(1);
+  });
+
+  // Android's dialog showed three buttons at most, so this menu had no Cancel.
+  test('the moderation menu has a Cancel that closes it and does nothing', async () => {
+    mockGet.mockResolvedValue(moderating(msg(1, 'rude')));
+    await render(<StreamChat streamId={41} live overlay />);
+
+    await fireEvent.press(await screen.findByRole('button', { name: 'Thabo Fan: rude. Tap to moderate' }));
+    await choose('Cancel');
+
+    expect(screen.queryByTestId('options-sheet')).toBeNull();
+    expect(mockPost).not.toHaveBeenCalled();
+    expect(screen.getByText('rude')).toBeTruthy();
   });
 
   test('the creator pins a message, and it shows above the chat', async () => {
@@ -329,21 +351,60 @@ describe('<StreamChat />', () => {
     expect(mockLeave).toHaveBeenCalled();
   });
 
-  test('in the panel room the chat shows just the latest few', async () => {
-    mockGet.mockResolvedValue(history(...Array.from({ length: 12 }, (_, i) => msg(i + 1, `Message ${i + 1}`))));
-    await render(<StreamChat streamId={41} live overlay latest={4} />);
-
-    expect(await screen.findByText('Message 12')).toBeTruthy();
-    expect(screen.getByText('Message 9')).toBeTruthy();
-    expect(screen.queryByText('Message 8')).toBeNull();
-  });
-
-  test('the creator’s overlay shows the latest messages over the camera', async () => {
+  // The owner: the chat over a stream should cover a bit less than half the
+  // screen, and scroll from there, rather than climb over the person on camera.
+  test('over the video, the messages scroll in a box under a third of the screen high', async () => {
     mockGet.mockResolvedValue(history(...Array.from({ length: 12 }, (_, i) => msg(i + 1, `Message ${i + 1}`))));
     await render(<StreamChat streamId={41} live overlay />);
 
     expect(await screen.findByText('Message 12')).toBeTruthy();
-    expect(screen.queryByText('Message 1')).toBeNull();
+    // Older messages are there to scroll back to.
+    expect(screen.getByText('Message 1')).toBeTruthy();
+    const box = StyleSheet.flatten(screen.getByTestId('chat-messages').props.style);
+    expect(box.maxHeight).toBeCloseTo(Dimensions.get('window').height * 0.3);
     expect(screen.getByLabelText('Chat message')).toBeTruthy();
+  });
+
+  test('in the panel room, where the cameras take more space, the box is shorter', async () => {
+    mockGet.mockResolvedValue(history(msg(1, 'Hello from Maseru')));
+    await render(<StreamChat streamId={41} live overlay heightRatio={0.2} />);
+
+    await screen.findByText('Hello from Maseru');
+    const box = StyleSheet.flatten(screen.getByTestId('chat-messages').props.style);
+    expect(box.maxHeight).toBeCloseTo(Dimensions.get('window').height * 0.2);
+  });
+
+  // The owner: on a panel the chat stays out of the way until someone writes;
+  // until then only the box to type in shows, and the cameras keep the room.
+  test('on a panel with no messages yet, the chat is only the box to type in', async () => {
+    mockGet.mockResolvedValue(history());
+    await render(<StreamChat streamId={41} live overlay fill />);
+
+    expect(await screen.findByLabelText('Chat message')).toBeTruthy();
+    expect(screen.queryByTestId('chat-messages')).toBeNull();
+    expect(StyleSheet.flatten(screen.getByTestId('stream-chat').props.style).height).toBeUndefined();
+  });
+
+  // The owner: opened at 45% the chat, with its box to type in, took more of
+  // the screen than the cameras did. It now keeps to well under a third.
+  test('from the first message, it opens to under a third of the screen and the messages scroll', async () => {
+    mockGet.mockResolvedValue(history());
+    await render(<StreamChat streamId={41} live overlay fill />);
+    await screen.findByLabelText('Chat message');
+
+    await act(async () => mockEvents.onMessage(msg(3, 'First!', 'Lineo')));
+
+    expect(await screen.findByText('First!')).toBeTruthy();
+    expect(StyleSheet.flatten(screen.getByTestId('chat-messages').props.style).flex).toBe(1);
+    expect(StyleSheet.flatten(screen.getByTestId('stream-chat').props.style).height).toBeCloseTo(
+      Dimensions.get('window').height * 0.28,
+    );
+  });
+
+  test('under the player, the chat is a plain list with no box of its own', async () => {
+    await render(<StreamChat streamId={41} live />);
+
+    await screen.findByText('Hello from Maseru');
+    expect(screen.queryByTestId('chat-messages')).toBeNull();
   });
 });
