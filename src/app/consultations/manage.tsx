@@ -18,7 +18,7 @@ const blockLabel = (block: AvailabilityBlock) =>
   `${DAY_NAMES[block.day_of_week]} ${hhmm(block.start_time)} to ${hhmm(block.end_time)}`;
 
 type Settings = { min_notice_minutes: number; notice_choices: number[]; instant_enabled: boolean };
-type Instant = { id: number; title: string; price_credits: number; share_url: string };
+type Instant = { id: number; public_id: string; title: string | null; price_credits: number; share_url: string };
 
 // Without settings from the server these stand, as on the web: no notice, no Start now.
 const DEFAULT_SETTINGS: Settings = {
@@ -54,6 +54,7 @@ export default function ManageConsultations() {
   const [noticeError, setNoticeError] = useState('');
   const [instant, setInstant] = useState<Instant | null>(null);
   const [instantError, setInstantError] = useState('');
+  const [instantNote, setInstantNote] = useState('');
   const [starting, setStarting] = useState<string | null>(null);
 
   const load = useCallback(async () => {
@@ -81,6 +82,13 @@ export default function ManageConsultations() {
     } catch {
       // The defaults stand.
     }
+    // CONSULT-19. A session started earlier is still running: show it again.
+    try {
+      const response = await api.get<{ data: Instant | null }>('/api/v1/consultations/instant');
+      setInstant(response.data);
+    } catch {
+      // Not knowing leaves Start now, which hands back a running session anyway.
+    }
   }, []);
 
   async function saveNotice(minutes: number) {
@@ -103,6 +111,7 @@ export default function ManageConsultations() {
   async function startNow(service: ConsultationService) {
     setStarting(service.public_id);
     setInstantError('');
+    setInstantNote('');
     try {
       const response = await api.post<{ data: Omit<Instant, 'price_credits'> & { price_credits?: number } }>(
         '/api/v1/consultations/instant',
@@ -117,9 +126,32 @@ export default function ManageConsultations() {
     }
   }
 
+  function confirmEnd() {
+    if (!instant) return;
+    Alert.alert(
+      `End ${instant.title ?? 'this session'}?`,
+      'The call closes for everyone and the link stops working. Anyone who paid keeps their seat paid for.',
+      [
+        { text: 'Keep it going', style: 'cancel' },
+        { text: 'End session', style: 'destructive', onPress: () => endInstant(instant) },
+      ],
+    );
+  }
+
+  async function endInstant(session: Instant) {
+    setInstantError('');
+    try {
+      await api.post(`/api/v1/consultations/bookings/${session.public_id}/end`);
+      setInstant(null);
+      setInstantNote('Session ended. You can start a new one.');
+    } catch (e) {
+      setInstantError(messageOf(e));
+    }
+  }
+
   function shareInstant() {
     if (!instant) return;
-    Share.share({ message: `Join my ${instant.title} on Nalar: ${instant.share_url}` }).catch(() => {});
+    Share.share({ message: `Join my ${instant.title ?? 'session'} on Nalar: ${instant.share_url}` }).catch(() => {});
   }
 
   // Read again on return from adding a service or hours.
@@ -257,9 +289,10 @@ export default function ManageConsultations() {
           </View>
 
           {instantError ? <ErrorText>{instantError}</ErrorText> : null}
+          {instantNote ? <ThemedText type="small">{instantNote}</ThemedText> : null}
           {instant ? (
             <View style={[styles.card, styles.live, { borderColor: theme.primary }]}>
-              <ThemedText type="smallBold">{`${instant.title} is live`}</ThemedText>
+              <ThemedText type="smallBold">{`${instant.title ?? 'Your session'} is live`}</ThemedText>
               <ThemedText type="small" themeColor="textSecondary">
                 {`Send this link to anyone you want on the call. They pay ${instant.price_credits} credits to join.`}
               </ThemedText>
@@ -273,6 +306,7 @@ export default function ManageConsultations() {
                   router.push({ pathname: '/consultations/room', params: { booking: String(instant.id) } })
                 }
               />
+              <Button label="End session" variant="secondary" onPress={confirmEnd} />
             </View>
           ) : null}
 

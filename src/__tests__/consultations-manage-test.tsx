@@ -75,8 +75,15 @@ const settings = (extra: object = {}) => ({
   ...extra,
 });
 
-function routeGets(services: object[], venue: object | null = null, hours: object[] = [], prefs: object | null = null) {
+function routeGets(
+  services: object[],
+  venue: object | null = null,
+  hours: object[] = [],
+  prefs: object | null = null,
+  running: object | null = null,
+) {
   mockGet.mockImplementation((path: string) => {
+    if (path === '/api/v1/consultations/instant') return Promise.resolve({ data: running });
     if (path === '/api/v1/consultations/settings') {
       return prefs ? Promise.resolve({ data: prefs }) : Promise.reject(new Error('no settings'));
     }
@@ -399,5 +406,54 @@ describe('booking notice and instant sessions', () => {
 
     expect(await screen.findByText('You already have a session at this time.')).toBeTruthy();
     expect(screen.queryByText('Brand strategy call is live')).toBeNull();
+  });
+
+  // CONSULT-19. The creator lost the link and could not get back to the session.
+  const running = {
+    id: 77,
+    public_id: 'bk77',
+    title: 'Brand strategy call',
+    price_credits: 120,
+    share_url: 'http://nalar.test/consultations/bk77/join',
+  };
+
+  test('a session still running shows again when the screen opens', async () => {
+    routeGets([call], null, [], settings({ instant_enabled: true }), running);
+    await render(<ManageConsultations />);
+
+    expect(await screen.findByText('Brand strategy call is live')).toBeTruthy();
+    expect(screen.getByText('http://nalar.test/consultations/bk77/join')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Share link' })).toBeTruthy();
+  });
+
+  test('End session, after a confirm, closes it so another can start', async () => {
+    const alert = jest.spyOn(Alert, 'alert');
+    routeGets([call], null, [], settings({ instant_enabled: true }), running);
+    mockPost.mockResolvedValue({ data: { public_id: 'bk77', status: 'completed' } });
+    await render(<ManageConsultations />);
+
+    await fireEvent.press(await screen.findByRole('button', { name: 'End session' }));
+    const [title, , buttons] = alert.mock.calls[0] as [string, string, { text: string; onPress?: () => void }[]];
+    expect(title).toBe('End Brand strategy call?');
+    expect(mockPost).not.toHaveBeenCalled();
+    await waitFor(() => buttons.find((b) => b.text === 'End session')?.onPress?.());
+
+    expect(mockPost).toHaveBeenCalledWith('/api/v1/consultations/bookings/bk77/end');
+    expect(await screen.findByText('Session ended. You can start a new one.')).toBeTruthy();
+    expect(screen.queryByText('Brand strategy call is live')).toBeNull();
+  });
+
+  test('if ending fails, the session stays and says why', async () => {
+    const alert = jest.spyOn(Alert, 'alert');
+    routeGets([call], null, [], settings({ instant_enabled: true }), running);
+    mockPost.mockRejectedValue(new ApiError(422, 'This session has already ended.'));
+    await render(<ManageConsultations />);
+
+    await fireEvent.press(await screen.findByRole('button', { name: 'End session' }));
+    const buttons = alert.mock.calls[0][2] as { text: string; onPress?: () => void }[];
+    await waitFor(() => buttons.find((b) => b.text === 'End session')?.onPress?.());
+
+    expect(await screen.findByText('This session has already ended.')).toBeTruthy();
+    expect(screen.getByText('Brand strategy call is live')).toBeTruthy();
   });
 });
