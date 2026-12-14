@@ -77,4 +77,18 @@ describe('<SignIn />', () => {
 
     expect(await screen.findByText('We can’t reach Nalar right now. Check your connection and try again.')).toBeTruthy();
   });
+
+  test('someone new can go to Create an account from here', async () => {
+    await render(<SignIn />);
+
+    await fireEvent.press(screen.getByRole('link', { name: 'Create an account' }));
+
+    expect(mockReplace).toHaveBeenCalledWith('/register');
+  });
+
+  test('says Nalar is made for creators and their fans', async () => {
+    await render(<SignIn />);
+
+    expect(screen.getByText('Made for creators and their fans')).toBeTruthy();
+  });
 });

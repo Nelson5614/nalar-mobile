@@ -78,3 +78,41 @@ describe('screen sharing on Android', () => {
     );
   });
 });
+
+// Google sign-in. On iPhone, Google hands the person back to the app through a
+// URL scheme made from the iOS client id, which has to be in the build.
+describe('Google sign-in', () => {
+  const withIosClient = (iosClientId: string | undefined, apiUrl?: string) => {
+    const before = process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID;
+    if (iosClientId === undefined) delete process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID;
+    else process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID = iosClientId;
+    try {
+      return build(apiUrl);
+    } finally {
+      if (before === undefined) delete process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID;
+      else process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID = before;
+    }
+  };
+  const googlePlugin = (config: ExpoConfig) =>
+    (config.plugins ?? []).find((p) => (Array.isArray(p) ? p[0] : p) === '@react-native-google-signin/google-signin');
+
+  test('the iOS return address is the iOS client id turned around', () => {
+    const config = withIosClient('222-abc.apps.googleusercontent.com');
+
+    expect(googlePlugin(config)).toEqual([
+      '@react-native-google-signin/google-signin',
+      { iosUrlScheme: 'com.googleusercontent.apps.222-abc' },
+    ]);
+  });
+
+  test('alongside the links a store build claims', () => {
+    const config = withIosClient('222-abc.apps.googleusercontent.com', 'https://nalar.africa');
+
+    expect(googlePlugin(config)).toBeDefined();
+    expect(config.ios?.associatedDomains).toContain('applinks:nalar.africa');
+  });
+
+  test('without an iOS client id the build leaves Google out', () => {
+    expect(googlePlugin(withIosClient(undefined))).toBeUndefined();
+  });
+});

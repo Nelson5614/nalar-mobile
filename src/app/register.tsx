@@ -3,9 +3,12 @@ import * as WebBrowser from 'expo-web-browser';
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
-import { deviceName } from '@/app/sign-in';
+import { deviceName } from '@/lib/device';
+import { AuthScreen, authField, SwitchLink } from '@/components/auth-screen';
+import { CreatorStrip } from '@/components/creator-showcase';
+import { GoogleSignInButton } from '@/components/google-sign-in';
 import { ThemedText } from '@/components/themed-text';
-import { Button, Checkbox, ErrorText, Field, Screen } from '@/components/ui';
+import { Button, Checkbox, ErrorText, Field } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
 import { ApiError } from '@/lib/api';
 import { API_URL } from '@/lib/config';
@@ -57,9 +60,22 @@ export default function Register() {
   }
 
   return (
-    <Screen centered>
-      <ThemedText type="subtitle">Create your account</ThemedText>
-      <Field label="Your name" value={name} onChangeText={setName} autoComplete="name" error={fieldErrors.name} />
+    <AuthScreen
+      eyebrow="Join Nalar"
+      title="Create your account."
+      onBack={router.canGoBack?.() ? () => router.back() : undefined}
+      hero={<CreatorStrip />}
+      footer={<SwitchLink prompt="Already on Nalar?" action="Sign in" onPress={() => router.replace('/sign-in')} />}>
+      <GoogleSignInButton divider />
+      <Field
+        label="Your name"
+        value={name}
+        onChangeText={setName}
+        autoComplete="name"
+        placeholder="First and last name"
+        style={authField}
+        error={fieldErrors.name}
+      />
       <Field
         label="Email"
         value={email}
@@ -68,6 +84,8 @@ export default function Register() {
         autoComplete="email"
         keyboardType="email-address"
         textContentType="username"
+        placeholder="you@example.com"
+        style={authField}
         error={fieldErrors.email}
       />
       <Field
@@ -77,6 +95,7 @@ export default function Register() {
         secureTextEntry
         autoComplete="new-password"
         textContentType="newPassword"
+        style={authField}
         error={fieldErrors.password}
       />
       <Field
@@ -86,40 +105,46 @@ export default function Register() {
         secureTextEntry
         autoComplete="new-password"
         textContentType="newPassword"
+        style={authField}
       />
-      <Checkbox
-        label="I’m 13 years old or older."
-        checked={ageConfirmed}
-        onChange={setAgeConfirmed}
-        error={fieldErrors.age_confirmed}
-      />
-      <Checkbox
-        label="I agree to the Terms and Privacy Policy."
-        checked={terms}
-        onChange={setTerms}
-        error={fieldErrors.terms}
-      />
-      <View style={styles.links}>
-        <ThemedText
-          type="linkPrimary"
-          accessibilityRole="link"
-          onPress={() => WebBrowser.openBrowserAsync(`${API_URL}/terms-of-service`)}>
-          Read the Terms
-        </ThemedText>
-        <ThemedText
-          type="linkPrimary"
-          accessibilityRole="link"
-          onPress={() => WebBrowser.openBrowserAsync(`${API_URL}/privacy-policy`)}>
-          Read the Privacy Policy
-        </ThemedText>
+      <View style={styles.agreements}>
+        <Checkbox
+          label="I’m 13 years old or older."
+          checked={ageConfirmed}
+          onChange={setAgeConfirmed}
+          error={fieldErrors.age_confirmed}
+        />
+        <Checkbox
+          label="I agree to the Terms and Privacy Policy."
+          checked={terms}
+          onChange={setTerms}
+          error={fieldErrors.terms}
+        />
+        <View style={styles.links}>
+          <ThemedText
+            type="linkPrimary"
+            accessibilityRole="link"
+            onPress={() => WebBrowser.openBrowserAsync(`${API_URL}/terms-of-service`)}>
+            Read the Terms
+          </ThemedText>
+          <ThemedText type="small" themeColor="textSecondary">
+            ·
+          </ThemedText>
+          <ThemedText
+            type="linkPrimary"
+            accessibilityRole="link"
+            onPress={() => WebBrowser.openBrowserAsync(`${API_URL}/privacy-policy`)}>
+            Read the Privacy Policy
+          </ThemedText>
+        </View>
       </View>
       {error ? <ErrorText>{error}</ErrorText> : null}
       <Button label="Create account" busy={busy} disabled={!ready} onPress={submit} />
-      <Button label="Back" variant="secondary" onPress={() => router.back()} />
-    </Screen>
+    </AuthScreen>
   );
 }
 
 const styles = StyleSheet.create({
-  links: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.three },
+  agreements: { gap: Spacing.one },
+  links: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: Spacing.two, paddingLeft: 32 },
 });

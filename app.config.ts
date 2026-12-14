@@ -39,9 +39,25 @@ function linkHosts(apiUrl: string | undefined): string[] {
   return host ? [host] : [];
 }
 
+// Google hands the person back to the iPhone app at the iOS client id turned
+// around (`123-abc.apps.googleusercontent.com` becomes
+// `com.googleusercontent.apps.123-abc`). With no iOS client id the button is
+// hidden on iPhone (src/lib/google.ts), so the build leaves Google out.
+function withGoogle(config: ExpoConfig): ExpoConfig {
+  const clientId = process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID;
+  if (!clientId) return config;
+
+  const scheme = clientId.split('.').reverse().join('.');
+
+  return {
+    ...config,
+    plugins: [...(config.plugins ?? []), ['@react-native-google-signin/google-signin', { iosUrlScheme: scheme }]],
+  };
+}
+
 export default ({ config }: ConfigContext): ExpoConfig => {
   const hosts = linkHosts(process.env.EXPO_PUBLIC_API_URL);
-  const base = config as ExpoConfig;
+  const base = withGoogle(config as ExpoConfig);
   if (hosts.length === 0) return base;
 
   return {
