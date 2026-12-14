@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react-native';
-import { Alert, StyleSheet } from 'react-native';
+import { Alert, Platform, StyleSheet } from 'react-native';
 
 import CircleLive from '@/app/circle/live';
 import ConsultationRoomScreen from '@/app/consultations/room';
@@ -23,6 +23,18 @@ let mockScreens: { participant: { identity: string; name: string; isLocal: boole
 const mockSend = jest.fn();
 let mockOnData: ((message: { payload: Uint8Array; from?: { identity: string } }) => void) | undefined;
 const mockSpeaking = new Set<string>();
+const mockShare = jest.fn();
+let mockSharing = false;
+const mockStartCall = jest.fn();
+const mockStopCall = jest.fn();
+const mockPublish = jest.fn();
+const mockScreenTrack = { kind: 'video', stop: jest.fn() };
+const mockDisplayMedia = jest.fn();
+
+jest.mock('@/lib/call-service', () => ({
+  startCallService: (...args: unknown[]) => mockStartCall(...args),
+  stopCallService: (...args: unknown[]) => mockStopCall(...args),
+}));
 
 jest.mock('@/lib/session', () => ({
   api: {
@@ -57,10 +69,13 @@ jest.mock('@livekit/react-native', () => ({
     localParticipant: {
       setMicrophoneEnabled: mockMic,
       setCameraEnabled: mockCam,
+      setScreenShareEnabled: mockShare,
+      publishTrack: mockPublish,
       getTrackPublication: () => undefined,
     },
     isMicrophoneEnabled: mockMicOn,
     isCameraEnabled: true,
+    isScreenShareEnabled: mockSharing,
   }),
   isTrackReference: () => true,
   // LiveKit's own mute signal, per tile; a test switches a camera off by name.
@@ -74,7 +89,20 @@ jest.mock('@livekit/react-native', () => ({
 jest.mock('livekit-client', () => ({
   Track: { Source: { Camera: 'camera', Microphone: 'microphone', ScreenShare: 'screen_share' } },
   ConnectionState: { Connected: 'connected', Connecting: 'connecting', Reconnecting: 'reconnecting' },
+  LocalVideoTrack: class {
+    source = '';
+    mediaStreamTrack: unknown;
+    constructor(media: unknown) {
+      this.mediaStreamTrack = media;
+    }
+  },
 }));
+// Android's own screen capture, which registerGlobals() puts on navigator
+// in the app, asked for directly (see the sharing tests).
+Object.defineProperty(globalThis.navigator, 'mediaDevices', {
+  configurable: true,
+  value: { getDisplayMedia: (...args: unknown[]) => mockDisplayMedia(...args) },
+});
 
 const roomData = { token: 'jwt', livekit_host: 'wss://live.test' };
 
@@ -87,6 +115,7 @@ beforeEach(() => {
   mockSpeaking.clear();
   mockState = 'connected';
   mockMicOn = true;
+  mockSharing = false;
   mockTracks = [
     { participant: { identity: '6', name: 'Sarah Creator', isLocal: true } },
     { participant: { identity: '9', name: 'Thabo Fan', isLocal: false } },
@@ -586,4 +615,157 @@ describe('a consultation room', () => {
 
     expect(mockReplace).toHaveBeenCalledWith('/consultations/mine');
   });
+});
+
+// Sharing the phone's own screen. Android first: iPhone needs a broadcast
+// extension, a separate piece of work.
+describe('sharing your screen from the phone', () => {
+  const { LiveRoom } = jest.requireActual('@/components/live-room');
+  const renderRoom = () =>
+    render(<LiveRoom serverUrl="wss://live.test" token="t" title="Portfolio review" onLeave={jest.fn()} />);
+
+  beforeEach(() => {
+    jest.replaceProperty(Platform, 'OS', 'android');
+  });
+
+  // Found on the owner's phone: LiveKit's own share asks in the browser's terms,
+  // which Android ignores, so the whole 1260x2800 screen was encoded twice in
+  // software and arrived at about a frame a second. Android takes only its own
+  // scale, so the app asks for half size and sends a single 15 fps stream.
+  test('on Android, Share screen sends the screen at half size, as one stream', async () => {
+    mockDisplayMedia.mockResolvedValue({ getVideoTracks: () => [mockScreenTrack] });
+    mockPublish.mockResolvedValue(undefined);
+    await renderRoom();
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Share screen' }));
+
+    // Entire screen only: sharing a single app sent no picture at all on the owner's
+    // phone (the capture never receives that app's frames), so it is not offered.
+    expect(mockDisplayMedia).toHaveBeenCalledWith({
+      video: true,
+      android: { resolutionScale: 0.5, createConfigForDefaultDisplay: true },
+    });
+    const [track, options] = mockPublish.mock.calls[0];
+    expect(track.mediaStreamTrack).toBe(mockScreenTrack);
+    expect(track.source).toBe('screen_share');
+    expect(options).toEqual({
+      source: 'screen_share',
+      simulcast: false,
+      screenShareEncoding: { maxBitrate: 1_500_000, maxFramerate: 15 },
+    });
+  });
+
+  test('if the screen cannot be sent, Android stops capturing it', async () => {
+    mockDisplayMedia.mockResolvedValue({ getVideoTracks: () => [mockScreenTrack] });
+    mockPublish.mockRejectedValue(new Error('cannot send signal request before connected'));
+    await renderRoom();
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Share screen' }));
+
+    expect(await screen.findByText('Screen sharing didn’t start.')).toBeTruthy();
+    expect(mockScreenTrack.stop).toHaveBeenCalled();
+    expect(screen.queryByText(/signal request/)).toBeNull();
+  });
+
+  test('while sharing, it says so, keeps the cameras, and Stop sharing ends it', async () => {
+    mockSharing = true;
+    // Your own screen comes back as a track; showing it to yourself would mirror it forever.
+    mockScreens = [{ participant: { identity: '6', name: 'Sarah Creator', isLocal: true }, source: 'screen_share' }];
+    mockShare.mockResolvedValue(undefined);
+    await renderRoom();
+
+    expect(screen.getByText('You’re sharing your screen')).toBeTruthy();
+    expect(screen.queryByTestId('shared-screen')).toBeNull();
+    expect(screen.getByTestId('camera-grid')).toBeTruthy();
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Stop sharing' }));
+    expect(mockShare).toHaveBeenCalledWith(false);
+  });
+
+  test('someone else’s screen still takes the stage while you are not sharing', async () => {
+    mockScreens = [{ participant: { identity: '9', name: 'Thabo Fan', isLocal: false }, source: 'screen_share' }];
+    await renderRoom();
+
+    expect(screen.getByText('Thabo Fan is sharing their screen')).toBeTruthy();
+  });
+
+  test('saying no to Android’s prompt leaves the call as it was, with a short note', async () => {
+    mockDisplayMedia.mockRejectedValue(new Error('Permission denied'));
+    await renderRoom();
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Share screen' }));
+
+    expect(await screen.findByText('Screen sharing didn’t start.')).toBeTruthy();
+    expect(screen.queryByText(/Permission denied/)).toBeNull();
+    expect(screen.getByRole('button', { name: 'Share screen' })).toBeTruthy();
+  });
+
+  test('not on iPhone yet', async () => {
+    jest.replaceProperty(Platform, 'OS', 'ios');
+    await renderRoom();
+
+    expect(screen.queryByRole('button', { name: 'Share screen' })).toBeNull();
+  });
+
+  // Found on the owner's phone: sharing raced a connection that had just dropped,
+  // and the reconnect left the screen out.
+  test('waits while the call reconnects instead of starting a share that would be lost', async () => {
+    mockState = 'reconnecting';
+    await renderRoom();
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Share screen' }));
+
+    expect(mockShare).not.toHaveBeenCalled();
+    expect(screen.getByText('Wait until the call reconnects, then try again.')).toBeTruthy();
+  });
+});
+
+// Android pauses an app in the background, and a paused call drops: LiveKit
+// stops hearing from it within 15 seconds. Android's own screen share prompt
+// sends Nalar to the background, and so does switching apps mid-call. A
+// "call in progress" service keeps the call running, as calling apps do.
+describe('keeping a call going in the background', () => {
+  const { LiveRoom } = jest.requireActual('@/components/live-room');
+  const renderRoom = () =>
+    render(<LiveRoom serverUrl="wss://live.test" token="t" title="Portfolio review" onLeave={jest.fn()} />);
+
+  beforeEach(() => {
+    jest.replaceProperty(Platform, 'OS', 'android');
+  });
+
+  test('on Android the service starts once the call connects, named for the call', async () => {
+    await renderRoom();
+
+    expect(mockStartCall).toHaveBeenCalledTimes(1);
+    expect(mockStartCall).toHaveBeenCalledWith('Portfolio review');
+  });
+
+  test('not before the call has connected', async () => {
+    mockState = 'connecting';
+    await renderRoom();
+
+    expect(mockStartCall).not.toHaveBeenCalled();
+  });
+
+  test('it keeps running through a reconnect, and stops when the call ends', async () => {
+    const view = await renderRoom();
+    mockState = 'reconnecting';
+    await view.rerender(
+      <LiveRoom serverUrl="wss://live.test" token="t" title="Portfolio review" onLeave={jest.fn()} />,
+    );
+
+    expect(mockStopCall).not.toHaveBeenCalled();
+
+    await view.unmount();
+    expect(mockStopCall).toHaveBeenCalledTimes(1);
+  });
+
+  test('the shrunk call keeps it too', async () => {
+    await render(
+      <LiveRoom serverUrl="wss://live.test" token="t" title="Portfolio review" onLeave={jest.fn()} minimised />,
+    );
+
+    expect(mockStartCall).toHaveBeenCalledWith('Portfolio review');
+  });
+  // iPhone is left alone by call-service itself (lib/__tests__/call-service-test).
 });

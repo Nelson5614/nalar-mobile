@@ -12,13 +12,14 @@ import {
   VideoTrack,
 } from '@livekit/react-native';
 import { SymbolView, type IconName } from '@/components/icon';
-import { ConnectionState, Track } from 'livekit-client';
-import { useCallback, useEffect, useState } from 'react';
-import { Animated, Modal, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { ConnectionState, LocalVideoTrack, Track } from 'livekit-client';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Animated, Modal, Platform, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ThemedText } from '@/components/themed-text';
 import { Avatar, Button, KeyboardLift } from '@/components/ui';
+import { startCallService, stopCallService } from '@/lib/call-service';
 
 // WebRTC's globals, once, before any room is made.
 registerGlobals();
@@ -115,6 +116,7 @@ export function LiveRoom({
       video={startWithCamera}
       onError={() => setProblem('We couldn’t connect to the room. Check your connection and try again.')}
       onDisconnected={() => setProblem('The room has closed.')}>
+      <KeepCallAlive title={title} />
       {minimised ? (
         <MiniRoom onExpand={onExpand} onLeave={onLeave} />
       ) : (
@@ -122,6 +124,32 @@ export function LiveRoom({
       )}
     </LiveKitRoom>
   );
+}
+
+/**
+ * Keeps the call running while Nalar is in the background on Android, from
+ * the first connect until the call ends; a reconnect does not stop it. Without
+ * it Android pauses Nalar behind its own screen share prompt and the call drops.
+ */
+function KeepCallAlive({ title }: { title: string }) {
+  const state = useConnectionState();
+  const started = useRef(false);
+
+  useEffect(() => {
+    if (state === ConnectionState.Connected && !started.current) {
+      started.current = true;
+      startCallService(title);
+    }
+  }, [state, title]);
+
+  useEffect(
+    () => () => {
+      if (started.current) stopCallService();
+    },
+    [],
+  );
+
+  return null;
 }
 
 /** A message on the room's black background, with a way out. */
@@ -170,10 +198,52 @@ function Room({
   const state = useConnectionState();
   const tracks = useTracks([{ source: Track.Source.Camera, withPlaceholder: true }]);
   const screens = useTracks([Track.Source.ScreenShare], { onlySubscribed: true });
-  const { localParticipant, isMicrophoneEnabled, isCameraEnabled } = useLocalParticipant();
+  const { localParticipant, isMicrophoneEnabled, isCameraEnabled, isScreenShareEnabled } = useLocalParticipant();
   const { facing, flip } = useCameraFlip();
   const hands = useRaisedHands();
   const [showPeople, setShowPeople] = useState(false);
+  const [shareNote, setShareNote] = useState('');
+  // Your own shared screen comes back as a track too; shown to you it would mirror itself.
+  const othersScreens = screens.filter((screen) => !screen.participant.isLocal);
+
+  // Android shows its own "start recording or casting" prompt; saying no rejects.
+  // iPhone needs a broadcast extension first, so the button is Android only.
+  async function toggleShare() {
+    setShareNote('');
+    // A share started on a dropped connection is lost when the call comes back.
+    if (!isScreenShareEnabled && state !== ConnectionState.Connected) {
+      setShareNote('Wait until the call reconnects, then try again.');
+      return;
+    }
+    if (isScreenShareEnabled) {
+      await localParticipant.setScreenShareEnabled(false).catch(() => {});
+      return;
+    }
+    let captured: { stop: () => void } | undefined;
+    try {
+      // LiveKit's own share asks in the browser's terms, which Android ignores,
+      // so the whole screen (1260x2800 on the owner's phone) was encoded twice
+      // in software and arrived at a frame a second. Android takes its own scale.
+      // registerGlobals() above put WebRTC's capture on navigator.mediaDevices.
+      const stream = await navigator.mediaDevices.getDisplayMedia({
+        video: true,
+        // Entire screen only (Android 14 and later offer one app too, which sent
+        // no picture: the capture never receives that app's frames).
+        android: { resolutionScale: SHARE_SCALE, createConfigForDefaultDisplay: true },
+      } as never);
+      [captured] = stream.getVideoTracks();
+      const track = new LocalVideoTrack(captured as unknown as MediaStreamTrack, undefined, false);
+      track.source = Track.Source.ScreenShare;
+      await localParticipant.publishTrack(track, {
+        source: Track.Source.ScreenShare,
+        simulcast: false,
+        screenShareEncoding: SHARE_ENCODING,
+      });
+    } catch {
+      captured?.stop();
+      setShareNote('Screen sharing didn’t start.');
+    }
+  }
 
   const people = tracks.map((track) => {
     const p = track.participant;
@@ -185,8 +255,8 @@ function Room({
     };
   });
   const raised = people.filter((person) => person.hand);
-  const stage = screens.length ? (
-    <ScreenStage screen={screens[0]} tracks={tracks} facing={facing} />
+  const stage = othersScreens.length ? (
+    <ScreenStage screen={othersScreens[0]} tracks={tracks} facing={facing} />
   ) : (
     <CameraGrid tracks={tracks} facing={facing} />
   );
@@ -257,6 +327,20 @@ function Room({
           </View>
         ) : null}
 
+        {isScreenShareEnabled ? (
+          <View style={styles.sharingBar}>
+            <SymbolView name="rectangle.on.rectangle" tintColor="#fff" size={16} />
+            <ThemedText type="small" style={styles.light}>
+              You’re sharing your screen
+            </ThemedText>
+          </View>
+        ) : null}
+        {shareNote ? (
+          <ThemedText type="small" style={[styles.dim, styles.shareNote]}>
+            {shareNote}
+          </ThemedText>
+        ) : null}
+
         {state !== ConnectionState.Connected ? (
           <View style={[StyleSheet.absoluteFill, styles.centered, styles.veil]} pointerEvents="none">
             <ThemedText style={styles.light}>
@@ -277,6 +361,14 @@ function Room({
             onPress={() => localParticipant.setCameraEnabled(!isCameraEnabled)}
           />
           <Control label="Flip camera" symbol="arrow.triangle.2.circlepath.camera.fill" onPress={flip} />
+          {Platform.OS === 'android' ? (
+            <Control
+              label={isScreenShareEnabled ? 'Stop sharing' : 'Share screen'}
+              symbol={isScreenShareEnabled ? 'rectangle.on.rectangle.slash' : 'rectangle.on.rectangle'}
+              onPress={toggleShare}
+              active={isScreenShareEnabled}
+            />
+          ) : null}
           <Control
             label={hands.mine ? 'Lower hand' : 'Raise hand'}
             symbol="hand.raised.fill"
@@ -574,6 +666,11 @@ export function Control({
   );
 }
 
+// A shared phone screen at half size is still sharper than the viewer's tile,
+// and one 15 fps stream is what a phone can encode alongside its camera.
+const SHARE_SCALE = 0.5;
+const SHARE_ENCODING = { maxBitrate: 1_500_000, maxFramerate: 15 };
+
 // The grid's side padding and the gap between tiles, in points.
 const GRID_PADDING = 4;
 const GRID_GAP = 4;
@@ -661,6 +758,15 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
   },
   handsText: { color: '#854d0e', flex: 1 },
+  sharingBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: '#0D9488',
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+  },
+  shareNote: { textAlign: 'center', paddingVertical: 6 },
   backdrop: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: 'rgba(0,0,0,0.5)' },
   people: {
     position: 'absolute',

@@ -1,8 +1,8 @@
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { useEffect } from 'react';
-import { BackHandler, Pressable, Text } from 'react-native';
+import { BackHandler, Pressable, StyleSheet, Text } from 'react-native';
 
-import { CallProvider, useCall } from '@/components/call';
+import { CallProvider, moveMini, placeMini, useCall } from '@/components/call';
 
 const mockMounts = jest.fn();
 const mockEnd = jest.fn();
@@ -89,6 +89,71 @@ beforeEach(() => {
     { participant: { identity: '6', name: 'Sarah Creator', isLocal: false } },
   ];
 });
+
+// The owner asked for the small window to go wherever the person drags it.
+describe('moving the small window', () => {
+  // A phone 400 by 800 points with a notch and a home bar.
+  const area = { width: 400, height: 800, insets: { top: 50, bottom: 30, left: 0, right: 0 } };
+
+  test('it starts in the bottom right corner, above the tab bar', () => {
+    expect(placeMini(area)).toEqual({ x: 400 - 12 - 112, y: 800 - 30 - 96 - 160 });
+  });
+
+  test('a drag moves it by as far as the finger went', () => {
+    expect(moveMini({ x: 100, y: 300 }, -40, 120, area)).toEqual({ x: 60, y: 420 });
+  });
+
+  test('it cannot be dragged off the screen or under the notch and home bar', () => {
+    expect(moveMini({ x: 100, y: 300 }, -500, -500, area)).toEqual({ x: 8, y: 50 + 8 });
+    expect(moveMini({ x: 100, y: 300 }, 500, 900, area)).toEqual({ x: 400 - 8 - 112, y: 800 - 30 - 8 - 160 });
+  });
+
+  test('it stays where it was left when the call is shrunk again', async () => {
+    await renderApp();
+    await fireEvent.press(screen.getByRole('button', { name: 'Minimise call' }));
+    const window = screen.getByTestId('call-window');
+    const start = StyleSheet.flatten(window.props.style);
+
+    // The window's own drag handlers, as a finger presses, moves 50 points up and left, and lets go.
+    await act(() => {
+      window.props.onResponderGrant?.(dragEvent(0, 0));
+      window.props.onResponderMove?.(dragEvent(-50, -50));
+      window.props.onResponderRelease?.(dragEvent(-50, -50));
+    });
+    const moved = StyleSheet.flatten(screen.getByTestId('call-window').props.style);
+    expect({ x: moved.left, y: moved.top }).toEqual({ x: start.left - 50, y: start.top - 50 });
+
+    await fireEvent.press(screen.getByLabelText('Return to call with Sarah Creator'));
+    await fireEvent.press(screen.getByRole('button', { name: 'Minimise call' }));
+    const again = StyleSheet.flatten(screen.getByTestId('call-window').props.style);
+    expect({ x: again.left, y: again.top }).toEqual({ x: moved.left, y: moved.top });
+  });
+});
+
+/** One finger that pressed at (200, 400) and is now dx, dy away, as React Native reports it. */
+function dragEvent(dx: number, dy: number) {
+  const touch = {
+    touchActive: true,
+    startPageX: 200,
+    startPageY: 400,
+    startTimeStamp: 0,
+    currentPageX: 200 + dx,
+    currentPageY: 400 + dy,
+    currentTimeStamp: dx || dy ? 100 : 1,
+    previousPageX: 200,
+    previousPageY: 400,
+    previousTimeStamp: 0,
+  };
+  return {
+    nativeEvent: { changedTouches: [], touches: [], pageX: 200 + dx, pageY: 400 + dy },
+    touchHistory: {
+      touchBank: [touch],
+      numberActiveTouches: 1,
+      indexOfSingleActiveTouch: 0,
+      mostRecentTimeStamp: touch.currentTimeStamp,
+    },
+  };
+}
 
 // The web keeps a call in a floating window while you browse (callStore,
 // CallOverlay); the app now does the same.

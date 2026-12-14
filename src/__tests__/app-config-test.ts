@@ -58,3 +58,23 @@ describe('the links each build claims', () => {
     expect(build(undefined).android?.intentFilters).toBeUndefined();
   });
 });
+
+// Sharing the phone's screen in a call needs LiveKit's screen-share service and
+// Android's permission to capture the screen from it.
+describe('screen sharing on Android', () => {
+  test('the call plugin runs its screen-share service', () => {
+    const plugins = build(undefined).plugins ?? [];
+    const livekit = plugins.find((p) => Array.isArray(p) && p[0] === '@livekit/react-native-expo-plugin');
+
+    expect(livekit).toEqual(['@livekit/react-native-expo-plugin', { android: { enableScreenShareService: true } }]);
+  });
+
+  test('the app asks for the permissions that service needs', () => {
+    expect(build(undefined).android?.permissions).toEqual(
+      expect.arrayContaining([
+        'android.permission.FOREGROUND_SERVICE',
+        'android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION',
+      ]),
+    );
+  });
+});

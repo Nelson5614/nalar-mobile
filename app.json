@@ -30,7 +30,8 @@
         "backgroundImage": "./assets/images/android-icon-background.png",
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
       },
-      "predictiveBackGestureEnabled": false
+      "predictiveBackGestureEnabled": false,
+      "permissions": ["android.permission.FOREGROUND_SERVICE", "android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION"]
     },
     "web": {
       "output": "server",
@@ -62,7 +63,15 @@
           "cameraPermission": "Nalar uses the camera for photos you send, live circle sessions and video consultations."
         }
       ],
-      "@livekit/react-native-expo-plugin",
+      [
+        "@livekit/react-native-expo-plugin",
+        {
+          "android": {
+            "enableScreenShareService": true
+          }
+        }
+      ],
+      "./plugins/with-notification-icon",
       [
         "@config-plugins/react-native-webrtc",
         {

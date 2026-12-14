@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { BackHandler, StyleSheet, View } from 'react-native';
+import { Animated, BackHandler, PanResponder, StyleSheet, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { LiveRoom } from '@/components/live-room';
@@ -37,6 +37,27 @@ export function useCall(): CallState {
 const MINI_WIDTH = 112;
 const MINI_HEIGHT = 160;
 const MINI_LIFT = 96;
+// How close the window may be dragged to the screen's safe edges.
+const MINI_MARGIN = 8;
+// A touch that moves less than this is a tap on the window, not a drag.
+const DRAG_START = 6;
+
+type Point = { x: number; y: number };
+type Area = { width: number; height: number; insets: { top: number; bottom: number; left: number; right: number } };
+
+/** Where the window first appears: the bottom right corner, above the tab bar. */
+export function placeMini({ width, height, insets }: Area): Point {
+  return { x: width - insets.right - 12 - MINI_WIDTH, y: height - insets.bottom - MINI_LIFT - MINI_HEIGHT };
+}
+
+/** Where a drag of dx, dy leaves the window, kept on screen and clear of the notch and home bar. */
+export function moveMini(from: Point, dx: number, dy: number, { width, height, insets }: Area): Point {
+  const keep = (value: number, min: number, max: number) => Math.min(Math.max(value, min), max);
+  return {
+    x: keep(from.x + dx, insets.left + MINI_MARGIN, width - insets.right - MINI_MARGIN - MINI_WIDTH),
+    y: keep(from.y + dy, insets.top + MINI_MARGIN, height - insets.bottom - MINI_MARGIN - MINI_HEIGHT),
+  };
+}
 
 /**
  * Holds a video call above every screen, as the web's callStore and
@@ -72,6 +93,33 @@ export function CallProvider({ children }: { children: ReactNode }) {
   const minimise = useCallback(() => setMinimised(true), []);
   const expand = useCallback(() => setMinimised(false), []);
 
+  // The window goes wherever it is dragged, and keeps that spot for the next
+  // time the call is shrunk. Kept on screen again if the screen turns.
+  const { width, height } = useWindowDimensions();
+  const area = { width, height, insets };
+  const [spot, setSpot] = useState<Point | null>(null);
+  const here = moveMini(spot ?? placeMini(area), 0, 0, area);
+  const [drag] = useState(() => new Animated.ValueXY());
+  const { top, bottom, left, right } = insets;
+  // Made again only when the window lands somewhere new, never during a drag.
+  const mover = useMemo(() => {
+    const room = { width, height, insets: { top, bottom, left, right } };
+    const drop = (_: unknown, gesture: { dx: number; dy: number }) => {
+      setSpot(moveMini(here, gesture.dx, gesture.dy, room));
+      drag.setValue({ x: 0, y: 0 });
+    };
+    return PanResponder.create({
+      // Taken from the buttons inside only once the finger really moves, so a tap still opens or ends the call.
+      onMoveShouldSetPanResponderCapture: (_, gesture) =>
+        Math.abs(gesture.dx) > DRAG_START || Math.abs(gesture.dy) > DRAG_START,
+      onPanResponderMove: Animated.event([null, { dx: drag.x, dy: drag.y }], { useNativeDriver: false }),
+      onPanResponderRelease: drop,
+      onPanResponderTerminate: drop,
+    });
+    // here is drawn from these, so its x and y stand for it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [drag, here.x, here.y, width, height, top, bottom, left, right]);
+
   // Android's back button shrinks a full call, as leaving the page does on the web.
   useEffect(() => {
     if (!active || minimised) return;
@@ -91,10 +139,12 @@ export function CallProvider({ children }: { children: ReactNode }) {
     <CallContext.Provider value={value}>
       {children}
       {active ? (
-        <View
+        <Animated.View
+          testID={minimised ? 'call-window' : undefined}
+          {...(minimised ? mover.panHandlers : {})}
           style={
             minimised
-              ? [styles.mini, { bottom: insets.bottom + MINI_LIFT, right: insets.right + 12 }]
+              ? [styles.mini, { left: here.x, top: here.y, transform: drag.getTranslateTransform() }]
               : StyleSheet.absoluteFill
           }>
           <LiveRoom
@@ -107,7 +157,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
             onMinimise={minimise}
             onExpand={expand}
           />
-        </View>
+        </Animated.View>
       ) : null}
     </CallContext.Provider>
   );

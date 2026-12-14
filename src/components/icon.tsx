@@ -92,6 +92,8 @@ export const ICONS = {
   'star.circle': 'stars',
   'star.fill': 'star',
   storefront: 'storefront',
+  'rectangle.on.rectangle': 'screen_share',
+  'rectangle.on.rectangle.slash': 'stop_screen_share',
   'text.bubble.fill': 'chat_bubble',
   trash: 'delete',
   video: 'videocam',
