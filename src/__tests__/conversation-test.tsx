@@ -56,10 +56,19 @@ jest.mock('expo-audio', () => ({
   useAudioPlayerStatus: () => ({ playing: false, currentTime: 0, duration: 0, didJustFinish: false }),
 }));
 
+const mockPush = jest.fn();
+const mockOpenBrowser = jest.fn();
+const mockCopy = jest.fn();
+
 jest.mock('expo-router', () => ({
   useLocalSearchParams: () => ({ id: '7' }),
+  router: { push: (...args: unknown[]) => mockPush(...args) },
   Stack: { Screen: () => null },
 }));
+
+jest.mock('@/lib/config', () => ({ ...jest.requireActual('@/lib/config'), API_URL: 'https://nalar.africa' }));
+jest.mock('expo-web-browser', () => ({ openBrowserAsync: (...args: unknown[]) => mockOpenBrowser(...args) }));
+jest.mock('@/lib/clipboard', () => ({ canCopy: () => true, copyText: (...args: unknown[]) => mockCopy(...args) }));
 
 const message = (id: number, body: string, isMine = false, extra: object = {}) => ({
   id,
@@ -82,6 +91,8 @@ const page = (messages: object[], current = 1, last = 1) => ({
 beforeEach(() => {
   jest.clearAllMocks();
   mockJoinThread.mockReturnValue({ typing: jest.fn(), leave: jest.fn() });
+  mockOpenBrowser.mockResolvedValue(undefined);
+  mockCopy.mockResolvedValue(true);
 });
 
 async function openThread(messages: object[]) {
@@ -249,6 +260,53 @@ describe('<Conversation />', () => {
     expect(screen.getByRole('button', { name: 'Reply' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Unsend' })).toBeNull();
+  });
+
+  test('a Nalar link in a message opens its screen in the app', async () => {
+    await openThread([message(1, 'Watch this https://nalar.africa/watch/vid123 later')]);
+
+    await fireEvent.press(await screen.findByRole('link', { name: 'https://nalar.africa/watch/vid123' }));
+
+    expect(mockPush).toHaveBeenCalledWith('/watch/vid123');
+    expect(mockOpenBrowser).not.toHaveBeenCalled();
+  });
+
+  test('a link to another site in a message opens in the browser', async () => {
+    await openThread([message(1, 'See www.example.com/page', true)]);
+
+    await fireEvent.press(await screen.findByRole('link', { name: 'www.example.com/page' }));
+
+    expect(mockOpenBrowser).toHaveBeenCalledWith('https://www.example.com/page');
+  });
+
+  test('a long press on a link still opens the message menu', async () => {
+    await openThread([message(1, 'https://example.com')]);
+
+    await fireEvent(await screen.findByRole('link', { name: 'https://example.com' }), 'longPress');
+
+    expect(screen.getByRole('button', { name: 'Reply' })).toBeTruthy();
+  });
+
+  test('I can copy my own message, and theirs', async () => {
+    await openThread([message(1, 'Their words'), message(2, 'My words', true)]);
+
+    await fireEvent(await screen.findByText('My words'), 'longPress');
+    await fireEvent.press(screen.getByRole('button', { name: 'Copy' }));
+    expect(mockCopy).toHaveBeenCalledWith('My words');
+    expect(await screen.findByText('Message copied')).toBeTruthy();
+
+    await fireEvent(screen.getByText('Their words'), 'longPress');
+    await fireEvent.press(screen.getByRole('button', { name: 'Copy' }));
+    expect(mockCopy).toHaveBeenLastCalledWith('Their words');
+  });
+
+  test('a photo or voice note has nothing to copy', async () => {
+    await openThread([message(3, '', true, { attachment_type: 'voice', attachment_duration: 4 })]);
+
+    await fireEvent(await screen.findByRole('button', { name: 'Play voice message' }), 'longPress');
+
+    expect(screen.getByRole('button', { name: 'Reply' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Copy' })).toBeNull();
   });
 
   test('unsending asks first, then removes the message', async () => {

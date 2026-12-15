@@ -18,6 +18,8 @@ import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { ApiError } from '@/lib/api';
 import { formWith, pickDocument, pickPhoto, takePhoto, type Picked, type PickResult } from '@/lib/chat-media';
+import { canCopy, copyText } from '@/lib/clipboard';
+import { openLink, splitLinks } from '@/lib/links';
 import { messageText } from '@/lib/messages';
 import type { ThreadChannel, ThreadEvents } from '@/lib/realtime';
 import { api } from '@/lib/session';
@@ -115,6 +117,12 @@ export function ChatThread<Header>({
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState('');
+  const [notice, setNotice] = useState('');
+  useEffect(() => {
+    if (!notice) return;
+    const timer = setTimeout(() => setNotice(''), 2500);
+    return () => clearTimeout(timer);
+  }, [notice]);
   const [replyTo, setReplyTo] = useState<ChatMessage | null>(null);
   const [editing, setEditing] = useState<ChatMessage | null>(null);
   const [menuFor, setMenuFor] = useState<ChatMessage | null>(null);
@@ -354,6 +362,21 @@ export function ChatThread<Header>({
             setMenuFor(null);
           },
         },
+        ...(!menuFor.attachment_type && menuFor.body && canCopy()
+          ? [
+              {
+                label: 'Copy',
+                onPress: () => {
+                  const body = menuFor.body;
+                  setMenuFor(null);
+                  copyText(body).then((copied) => {
+                    if (copied) setNotice('Message copied');
+                    else setSendError('We couldn’t copy that message. Please try again.');
+                  });
+                },
+              },
+            ]
+          : []),
         ...(menuFor.is_mine && !menuFor.attachment_type
           ? [
               {
@@ -440,6 +463,11 @@ export function ChatThread<Header>({
               contentContainerStyle={styles.thread}
             />
           )}
+          {notice ? (
+            <ThemedText type="small" themeColor="textSecondary" style={styles.typing} accessibilityLiveRegion="polite">
+              {notice}
+            </ThemedText>
+          ) : null}
           {typing.until ? (
             <ThemedText type="small" themeColor="textSecondary" style={styles.typing}>
               {`${typist} is typing…`}
@@ -639,7 +667,21 @@ function Bubble({
         <Attachment message={message} onError={onError} onLongPress={onLongPress} />
       ) : (
         <ThemedText style={mine ? styles.light : undefined}>
-          {messageText(message.body, message.attachment_type)}
+          {splitLinks(messageText(message.body, message.attachment_type)).map((part, i) =>
+            part.url ? (
+              <ThemedText
+                key={i}
+                accessibilityRole="link"
+                accessibilityLabel={part.text}
+                onPress={() => openLink(part.url!)}
+                onLongPress={onLongPress}
+                style={[styles.link, mine && styles.light]}>
+                {part.text}
+              </ThemedText>
+            ) : (
+              part.text
+            ),
+          )}
         </ThemedText>
       )}
       {message.edited ? (
@@ -720,6 +762,7 @@ const styles = StyleSheet.create({
   headerTitle: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two, maxWidth: 240 },
   quote: { borderLeftWidth: 2, borderLeftColor: 'rgba(127,127,127,0.5)', paddingLeft: Spacing.two },
   light: { color: '#fff' },
+  link: { textDecorationLine: 'underline' },
   lightMuted: { color: 'rgba(255,255,255,0.8)' },
   reactionRow: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.one, marginTop: -Spacing.one },
   reactionRowMine: { justifyContent: 'flex-end' },

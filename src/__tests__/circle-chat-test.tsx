@@ -57,10 +57,18 @@ jest.mock('expo-audio', () => ({
   useAudioPlayerStatus: () => ({ playing: false, currentTime: 0, duration: 0, didJustFinish: false }),
 }));
 
+const mockPush = jest.fn();
+const mockCopy = jest.fn();
+
 jest.mock('expo-router', () => ({
   useLocalSearchParams: () => ({ id: '11', title: 'Lighting club' }),
+  router: { push: (...args: unknown[]) => mockPush(...args) },
   Stack: { Screen: () => null },
 }));
+
+jest.mock('@/lib/config', () => ({ ...jest.requireActual('@/lib/config'), API_URL: 'https://nalar.africa' }));
+jest.mock('expo-web-browser', () => ({ openBrowserAsync: jest.fn() }));
+jest.mock('@/lib/clipboard', () => ({ canCopy: () => true, copyText: (...args: unknown[]) => mockCopy(...args) }));
 
 const sarah = { id: 6, name: 'Sarah Creator', profile_photo_url: null };
 const amy = { id: 8, name: 'Amy Member', profile_photo_url: null };
@@ -153,6 +161,24 @@ describe('the circle chat', () => {
     await fireEvent.press(screen.getByRole('button', { name: 'Send' }));
 
     expect(mockPost).toHaveBeenCalledWith('/api/v1/circles/11/thread/messages', { body: 'Me', reply_to_id: 1 });
+  });
+
+  test('a Nalar link posted in the circle opens its screen in the app', async () => {
+    await openChat([message(1, 'Slides here: https://nalar.africa/creator/cr8/shop/prd2.', amy)]);
+
+    await fireEvent.press(await screen.findByRole('link', { name: 'https://nalar.africa/creator/cr8/shop/prd2' }));
+
+    expect(mockPush).toHaveBeenCalledWith('/shop/prd2');
+  });
+
+  test('I can copy what I posted in the circle', async () => {
+    mockCopy.mockResolvedValue(true);
+    await openChat([message(1, 'Bring a tripod', john)]);
+
+    await fireEvent(await screen.findByText('Bring a tripod'), 'longPress');
+    await fireEvent.press(screen.getByRole('button', { name: 'Copy' }));
+
+    expect(mockCopy).toHaveBeenCalledWith('Bring a tripod');
   });
 
   test('reacting goes to the circle message', async () => {
