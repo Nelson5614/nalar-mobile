@@ -1,0 +1,6 @@
+# Fails the flow if the screen shows one of the app's own error messages.
+appId: africa.nalar.app
+---
+- assertNotVisible: "Something went wrong.*"
+- assertNotVisible: ".*could not be found.*"
+- assertNotVisible: "We can’t reach Nalar right now.*"

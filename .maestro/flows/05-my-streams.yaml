@@ -1,0 +1,16 @@
+# The creator's streams load, and the chat moderation screen opens.
+appId: africa.nalar.app
+name: My streams
+---
+- runFlow: ../subflows/open-app.yaml
+- openLink: nalar://stream/mine
+- extendedWaitUntil:
+    visible: "Go live from your phone"
+    timeout: 20000
+- runFlow: ../subflows/no-errors.yaml
+- tapOn: "Chat moderators and filters"
+- extendedWaitUntil:
+    visible: "Moderators"
+    timeout: 20000
+- assertVisible: "Word filters"
+- runFlow: ../subflows/no-errors.yaml

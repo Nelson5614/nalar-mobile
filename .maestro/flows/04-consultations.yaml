@@ -1,0 +1,15 @@
+# Consultations load and the service form opens (CONSULT-20 was a
+# "route could not be found" here).
+appId: africa.nalar.app
+name: Consultations
+---
+- runFlow: ../subflows/open-app.yaml
+- openLink: nalar://consultations/manage
+- extendedWaitUntil:
+    visible: "Add service"
+    timeout: 20000
+- runFlow: ../subflows/no-errors.yaml
+- tapOn: "Add service"
+- assertVisible: "When can clients book?"
+- assertVisible: "Weekdays"
+- runFlow: ../subflows/no-errors.yaml

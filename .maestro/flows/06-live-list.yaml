@@ -1,0 +1,8 @@
+# The list of everyone live opens, with streams or a message saying none are.
+appId: africa.nalar.app
+name: Live now
+---
+- runFlow: ../subflows/open-app.yaml
+- openLink: nalar://streams
+- assertVisible: "Live now"
+- runFlow: ../subflows/no-errors.yaml

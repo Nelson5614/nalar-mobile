@@ -1,0 +1,10 @@
+# The shop lists products.
+appId: africa.nalar.app
+name: Shop
+---
+- runFlow: ../subflows/open-app.yaml
+- openLink: nalar://shop
+- extendedWaitUntil:
+    visible: "Shop"
+    timeout: 20000
+- runFlow: ../subflows/no-errors.yaml

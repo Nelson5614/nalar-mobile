@@ -1,0 +1,16 @@
+# Every tab opens, and Me leads to Creator Studio.
+appId: africa.nalar.app
+name: Tabs
+---
+- runFlow: ../subflows/open-app.yaml
+- assertVisible: "Home(, tab.*)?"
+- tapOn: "Sparks(, tab.*)?"
+- runFlow: ../subflows/no-errors.yaml
+- tapOn: "Inbox(, tab.*)?"
+- runFlow: ../subflows/no-errors.yaml
+- tapOn: "Credits(, tab.*)?"
+- runFlow: ../subflows/no-errors.yaml
+- tapOn: "Me(, tab.*)?"
+- assertVisible: "Creator Studio"
+- runFlow: ../subflows/no-errors.yaml
+- tapOn: "Home(, tab.*)?"

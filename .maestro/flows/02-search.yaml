@@ -1,0 +1,8 @@
+# Search opens and answers a search.
+appId: africa.nalar.app
+name: Search
+---
+- runFlow: ../subflows/open-app.yaml
+- openLink: nalar://search
+- assertVisible: "Search"
+- runFlow: ../subflows/no-errors.yaml

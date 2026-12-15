@@ -1,0 +1,29 @@
+# Opens the development build on Metro, and signs in as the seeded fan when
+# signed out. Used at the start of every flow.
+appId: africa.nalar.app
+---
+- launchApp
+- openLink: ${DEV_LINK}
+- extendedWaitUntil:
+    visible:
+      text: "Home(, tab.*)?|Sign in|Create an account"
+    timeout: 90000
+- runFlow:
+    when:
+      visible: "Create an account"
+    commands:
+      - tapOn: "Sign in"
+- runFlow:
+    when:
+      visible: "Pick up where you left off."
+    commands:
+      - tapOn: "you@example.com"
+      - inputText: ${FAN_EMAIL}
+      - tapOn: "Password"
+      - inputText: ${FAN_PASSWORD}
+      - tapOn:
+          text: "Sign in"
+          index: 1
+- extendedWaitUntil:
+    visible: "Home(, tab.*)?"
+    timeout: 30000
