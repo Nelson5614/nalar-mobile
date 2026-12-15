@@ -17,6 +17,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Animated, Modal, Platform, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { OptionsSheet } from '@/components/options-sheet';
 import { ThemedText } from '@/components/themed-text';
 import { Avatar, Button, KeyboardLift } from '@/components/ui';
 import { startCallService, stopCallService } from '@/lib/call-service';
@@ -360,6 +361,7 @@ function Room({
             symbol={isCameraEnabled ? 'video.fill' : 'video.slash.fill'}
             onPress={() => localParticipant.setCameraEnabled(!isCameraEnabled)}
           />
+          <AudioOutputControl onProblem={setShareNote} />
           <Control label="Flip camera" symbol="arrow.triangle.2.circlepath.camera.fill" onPress={flip} />
           {Platform.OS === 'android' ? (
             <Control
@@ -633,6 +635,64 @@ export function fitTiles(count: number, width: number, height: number): { width:
     if (tileWidth > best.width) best = { width: tileWidth, height: (tileWidth * 4) / 3 };
   }
   return best;
+}
+
+const OUTPUT_NAMES: Record<string, string> = {
+  speaker: 'Speaker',
+  earpiece: 'Phone earpiece',
+  headset: 'Headphones',
+  bluetooth: 'Bluetooth',
+};
+
+/**
+ * Where the call's sound plays. Android lists what the phone has (speaker,
+ * earpiece, wired headphones, Bluetooth) and switches to the one picked; iOS
+ * only lets an app force the speaker, so there Apple's own picker opens, which
+ * covers AirPods, Bluetooth and the speaker.
+ */
+export function AudioOutputControl({ onProblem }: { onProblem: (message: string) => void }) {
+  const [outputs, setOutputs] = useState<string[] | null>(null);
+  const [current, setCurrent] = useState<string | null>(null);
+  const failed = () => onProblem('We couldn’t change where the sound plays. Please try again.');
+
+  async function open() {
+    if (Platform.OS === 'ios') {
+      AudioSession.showAudioRoutePicker().catch(failed);
+      return;
+    }
+    try {
+      const found = (await AudioSession.getAudioOutputs()).filter((id) => OUTPUT_NAMES[id]);
+      if (!found.length) return failed();
+      setOutputs(found);
+    } catch {
+      failed();
+    }
+  }
+
+  async function choose(id: string) {
+    setOutputs(null);
+    try {
+      await AudioSession.selectAudioOutput(id);
+      setCurrent(id);
+    } catch {
+      failed();
+    }
+  }
+
+  return (
+    <>
+      <Control label="Choose where the sound plays" symbol="speaker.wave.2.fill" onPress={open} />
+      <OptionsSheet
+        visible={outputs !== null}
+        title="Play sound through"
+        options={(outputs ?? []).map((id) => ({
+          text: `${id === current ? '✓ ' : ''}${OUTPUT_NAMES[id]}`,
+          onPress: () => choose(id),
+        }))}
+        onClose={() => setOutputs(null)}
+      />
+    </>
+  );
 }
 
 export function Control({

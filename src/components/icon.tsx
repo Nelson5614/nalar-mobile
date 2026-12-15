@@ -87,6 +87,7 @@ export const ICONS = {
   'plus.square': 'add_box',
   'rectangle.portrait.and.arrow.right': 'logout',
   'rectangle.stack': 'layers',
+  'speaker.wave.2.fill': 'volume_up',
   rosette: 'military_tech',
   shippingbox: 'inventory_2',
   'slider.horizontal.3': 'tune',

@@ -15,7 +15,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { avatarOf, CameraGrid, Control, RoomMessage, useCameraFlip } from '@/components/live-room';
+import { AudioOutputControl, avatarOf, CameraGrid, Control, RoomMessage, useCameraFlip } from '@/components/live-room';
 import { PanelSheet, type PanelState } from '@/components/panel-sheet';
 import { StreamChat } from '@/components/stream-chat';
 import { ReactionCount, useFloatingReactions, useReactionCount } from '@/components/stream-reactions';
@@ -388,6 +388,8 @@ function Broadcast({ id, title, onEnded }: { id: string; title: string; onEnded:
               onPress={() => localParticipant.setCameraEnabled(!isCameraEnabled)}
             />
             <Control label="Flip camera" symbol="arrow.triangle.2.circlepath.camera.fill" onPress={flip} />
+            {/* Panel guests are heard through this room too. */}
+            <AudioOutputControl onProblem={setError} />
           </View>
           {panel ? (
             <PanelSheet

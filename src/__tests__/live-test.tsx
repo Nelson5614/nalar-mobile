@@ -53,10 +53,20 @@ jest.mock('expo-router', () => ({
   Stack: { Screen: () => null },
 }));
 
+const mockOutputs = jest.fn();
+const mockSelectOutput = jest.fn();
+const mockRoutePicker = jest.fn();
+
 // LiveKit's native room, stood in for: the tests drive its state and tracks.
 jest.mock('@livekit/react-native', () => ({
   registerGlobals: jest.fn(),
-  AudioSession: { startAudioSession: jest.fn(), stopAudioSession: jest.fn() },
+  AudioSession: {
+    startAudioSession: jest.fn(),
+    stopAudioSession: jest.fn(),
+    getAudioOutputs: (...args: unknown[]) => mockOutputs(...args),
+    selectAudioOutput: (...args: unknown[]) => mockSelectOutput(...args),
+    showAudioRoutePicker: (...args: unknown[]) => mockRoutePicker(...args),
+  },
   LiveKitRoom: ({ children }: { children: React.ReactNode }) => children,
   useConnectionState: () => mockState,
   useTracks: (sources: unknown[]) => (sources[0] === 'screen_share' ? mockScreens : mockTracks),
@@ -474,6 +484,55 @@ describe('the room controls', () => {
     await fireEvent.press(await screen.findByRole('button', { name: 'Mute microphone' }));
 
     expect(mockMic).toHaveBeenCalledWith(false);
+  });
+
+  // Item 4 of the app's list: choose where the call's sound plays.
+  describe('where the sound plays', () => {
+    async function openCircleRoom() {
+      mockParams = { session: '12', title: 'Week one' };
+      mockPost.mockResolvedValue({});
+      mockGet.mockResolvedValue(roomData);
+      await render(<CircleLive />);
+      return screen.findByRole('button', { name: 'Choose where the sound plays' });
+    }
+
+    test('on Android, the outputs the phone has are offered, and the one picked is used', async () => {
+      jest.replaceProperty(Platform, 'OS', 'android');
+      mockOutputs.mockResolvedValue(['speaker', 'earpiece', 'bluetooth']);
+      mockSelectOutput.mockResolvedValue(undefined);
+
+      await fireEvent.press(await openCircleRoom());
+      const sheet = await screen.findByTestId('options-sheet');
+      expect(within(sheet).getByRole('button', { name: 'Speaker' })).toBeTruthy();
+      expect(within(sheet).getByRole('button', { name: 'Phone earpiece' })).toBeTruthy();
+      expect(within(sheet).queryByRole('button', { name: 'Headphones' })).toBeNull();
+
+      await fireEvent.press(within(sheet).getByRole('button', { name: 'Bluetooth' }));
+      expect(mockSelectOutput).toHaveBeenCalledWith('bluetooth');
+
+      // Opened again, the one in use is ticked.
+      await fireEvent.press(screen.getByRole('button', { name: 'Choose where the sound plays' }));
+      expect(await screen.findByRole('button', { name: '✓ Bluetooth' })).toBeTruthy();
+    });
+
+    test('on iPhone, Apple’s own picker opens, for AirPods, Bluetooth and the speaker', async () => {
+      jest.replaceProperty(Platform, 'OS', 'ios');
+      mockRoutePicker.mockResolvedValue(undefined);
+
+      await fireEvent.press(await openCircleRoom());
+
+      expect(mockRoutePicker).toHaveBeenCalled();
+      expect(mockOutputs).not.toHaveBeenCalled();
+    });
+
+    test('when the outputs cannot be read, it says so', async () => {
+      jest.replaceProperty(Platform, 'OS', 'android');
+      mockOutputs.mockRejectedValue(new Error('no session'));
+
+      await fireEvent.press(await openCircleRoom());
+
+      expect(await screen.findByText('We couldn’t change where the sound plays. Please try again.')).toBeTruthy();
+    });
   });
 
   test('while connecting it says so', async () => {

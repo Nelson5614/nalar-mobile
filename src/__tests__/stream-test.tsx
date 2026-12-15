@@ -45,7 +45,13 @@ jest.mock('expo-keep-awake', () => ({ useKeepAwake: (...args: unknown[]) => mock
 
 jest.mock('@livekit/react-native', () => ({
   registerGlobals: jest.fn(),
-  AudioSession: { startAudioSession: jest.fn(), stopAudioSession: jest.fn() },
+  AudioSession: {
+    startAudioSession: jest.fn(),
+    stopAudioSession: jest.fn(),
+    showAudioRoutePicker: jest.fn(() => Promise.resolve()),
+    getAudioOutputs: jest.fn(() => Promise.resolve(['speaker'])),
+    selectAudioOutput: jest.fn(() => Promise.resolve()),
+  },
   LiveKitRoom: ({ children, ...props }: { children: React.ReactNode; video?: boolean; audio?: boolean }) => {
     mockRoomProps = props;
     return children;
@@ -429,6 +435,17 @@ describe('broadcasting', () => {
     expect(await screen.findByLabelText('👏 Clap: 3')).toBeTruthy();
     expect(screen.getByLabelText('❤️ Heart: 1')).toBeTruthy();
   }, 15000);
+
+  test('while live, the creator can choose where the sound plays', async () => {
+    mockPost
+      .mockResolvedValueOnce({ data: { token: 'jwt', livekit_host: 'wss://live.test', room: 'stream-41' } })
+      .mockResolvedValueOnce({ data: { status: 'created' } });
+    mockGet.mockResolvedValue({ data: { id: 41, status: 'live' } });
+    await render(<StreamBroadcast />);
+    await fireEvent.press(await screen.findByRole('button', { name: 'Go live' }));
+
+    expect(await screen.findByRole('button', { name: 'Choose where the sound plays' }, { timeout: 5000 })).toBeTruthy();
+  }, 10000);
 
   test('ending asks first, then ends the stream for everyone', async () => {
     const alert = jest.spyOn(Alert, 'alert');
