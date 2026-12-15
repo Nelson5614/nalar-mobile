@@ -116,3 +116,15 @@ describe('Google sign-in', () => {
     expect(googlePlugin(withIosClient(undefined))).toBeUndefined();
   });
 });
+
+// Picture-in-picture needs expo-video's native setting, so it is part of the build.
+describe('picture-in-picture', () => {
+  test('the build lets video play in a small window over other apps', () => {
+    const plugin = (build('https://nalar.africa').plugins ?? []).find(
+      (entry) => entry === 'expo-video' || (Array.isArray(entry) && entry[0] === 'expo-video'),
+    );
+
+    expect(Array.isArray(plugin) ? plugin[1] : null).toMatchObject({ supportsPictureInPicture: true });
+  });
+});
+

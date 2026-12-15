@@ -123,3 +123,23 @@ describe('<ProtectedVideo /> fullscreen', () => {
     expect(lastView().fullscreenOptions).toMatchObject({ enable: false });
   });
 });
+
+// Picture-in-picture: a free video or stream keeps playing in a small window
+// over other apps when the viewer leaves Nalar. Paid and subscriber video never
+// does, since outside the app its watermark and capture blocking cannot follow.
+describe('<ProtectedVideo /> picture-in-picture', () => {
+  test('a free video or live stream floats out when the viewer leaves the app', async () => {
+    await render(<ProtectedVideo url="https://stream.mux.com/pb.m3u8" protect={false} fill />);
+
+    expect(lastView().allowsPictureInPicture).toBe(true);
+    expect(lastView().startsPictureInPictureAutomatically).toBe(true);
+  });
+
+  test('protected video never leaves the app', async () => {
+    await render(<ProtectedVideo url="https://stream.mux.com/pb.m3u8?token=t" protect watermark="E7A8" />);
+
+    expect(lastView().allowsPictureInPicture).toBe(false);
+    expect(lastView().startsPictureInPictureAutomatically).toBe(false);
+  });
+});
+

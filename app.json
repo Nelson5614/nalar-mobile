@@ -49,7 +49,12 @@
       ],
       "expo-secure-store",
       "expo-notifications",
-      "expo-video",
+      [
+        "expo-video",
+        {
+          "supportsPictureInPicture": true
+        }
+      ],
       [
         "expo-audio",
         {

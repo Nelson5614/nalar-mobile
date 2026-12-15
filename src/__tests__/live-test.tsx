@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react-native';
 import { Alert, Platform, StyleSheet } from 'react-native';
 
-import CircleLive from '@/app/circle/live';
+import CircleLiveScreen from '@/app/circle/live';
 import ConsultationRoomScreen from '@/app/consultations/room';
 import { CallProvider } from '@/components/call';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
@@ -45,6 +45,7 @@ jest.mock('@/lib/session', () => ({
 
 jest.mock('expo-router', () => ({
   useLocalSearchParams: () => mockParams,
+  useFocusEffect: (effect: () => void | (() => void)) => jest.requireActual('react').useEffect(effect, []),
   router: {
     back: (...args: unknown[]) => mockBack(...args),
     push: jest.fn(),
@@ -461,6 +462,36 @@ describe('a circle live session', () => {
     await waitFor(() => expect(mockBack).toHaveBeenCalled());
   });
 
+  // Picture-in-picture inside the app, as consultations have had.
+  test('a session shrinks to the small window and carries on', async () => {
+    mockParams = { session: '12', title: 'Week one' };
+    mockPost.mockResolvedValue({});
+    mockGet.mockResolvedValue(roomData);
+    await render(<CircleLive />);
+
+    await fireEvent.press(await screen.findByRole('button', { name: 'Minimise call' }));
+
+    expect(screen.getByTestId('call-window')).toBeTruthy();
+    expect(screen.getByText('Your session is still running in the small window.')).toBeTruthy();
+    expect(mockPost).not.toHaveBeenCalledWith('/api/v1/circle-sessions/12/leave');
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Return to session' }));
+    expect(screen.getByRole('button', { name: 'Minimise call' })).toBeTruthy();
+  });
+
+  test('ending from the small window records leaving', async () => {
+    mockParams = { session: '12', title: 'Week one' };
+    mockPost.mockResolvedValue({});
+    mockGet.mockResolvedValue(roomData);
+    await render(<CircleLive />);
+
+    await fireEvent.press(await screen.findByRole('button', { name: 'Minimise call' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'End call' }));
+
+    expect(mockPost).toHaveBeenCalledWith('/api/v1/circle-sessions/12/leave');
+    await waitFor(() => expect(screen.queryByTestId('call-window')).toBeNull());
+  });
+
   test('a refusal shows the server’s message and a way back', async () => {
     mockParams = { session: '12', title: 'Week one' };
     mockPost.mockResolvedValue({});
@@ -546,6 +577,22 @@ describe('the room controls', () => {
     expect(await screen.findByText('Connecting…')).toBeTruthy();
   });
 });
+
+// Circle sessions sit under the app's call holder too, so a session carries
+// on in the small window while the person uses the rest of the app.
+function CircleLive() {
+  return (
+    <SafeAreaProvider
+      initialMetrics={{
+        frame: { x: 0, y: 0, width: 390, height: 844 },
+        insets: { top: 0, left: 0, right: 0, bottom: 0 },
+      }}>
+      <CallProvider>
+        <CircleLiveScreen />
+      </CallProvider>
+    </SafeAreaProvider>
+  );
+}
 
 // The room screen sits under the app's call holder, as it does in _layout.
 const ConsultationRoom = () => (

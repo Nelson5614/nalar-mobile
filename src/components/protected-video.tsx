@@ -89,7 +89,11 @@ export default function ProtectedVideo({ url, protect, watermark, onEnd, fill = 
         // A live stream has nothing to scrub, and TikTok shows none.
         nativeControls={!fill}
         contentFit={fill ? fitFor(size) : 'contain'}
+        // A free video keeps playing in a small window over other apps when the
+        // viewer leaves Nalar; protected video stays inside, where its
+        // watermark and capture blocking apply.
         allowsPictureInPicture={!protect}
+        startsPictureInPictureAutomatically={!protect}
         fullscreenOptions={{ enable: !protect, orientation }}
       />
       {protect ? <Protection watermark={watermark} /> : null}

@@ -14,6 +14,10 @@ export type Call = {
   subtitle?: string;
   // Told when the call ends, from either the full call or the small window.
   onEnd?: () => void;
+  // Leave pressed, in the full call or the small window. Without it the call
+  // simply ends; with it the screen decides, as a circle's host chooses
+  // between leaving and ending the session for everyone.
+  onLeave?: () => void;
 };
 
 type CallState = {
@@ -152,7 +156,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
             token={active.token}
             title={active.title}
             subtitle={active.subtitle}
-            onLeave={end}
+            onLeave={active.onLeave ?? end}
             minimised={minimised}
             onMinimise={minimise}
             onExpand={expand}
