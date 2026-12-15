@@ -18,6 +18,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { avatarOf, CameraGrid, Control, RoomMessage, useCameraFlip } from '@/components/live-room';
 import { PanelSheet, type PanelState } from '@/components/panel-sheet';
 import { StreamChat } from '@/components/stream-chat';
+import { ReactionCount, useFloatingReactions, useReactionCount } from '@/components/stream-reactions';
 import { ThemedText } from '@/components/themed-text';
 import { Avatar, KeyboardLift } from '@/components/ui';
 import { ApiError } from '@/lib/api';
@@ -81,6 +82,7 @@ export default function StreamBroadcast() {
           audio
           // The camera stays off until the creator turns it on (the owner's choice).
           video={false}
+          options={BROADCAST_OPTIONS}
           onError={() => setProblem('We couldn’t open your camera stream. Check your connection and try again.')}>
           <Broadcast id={id} title={title ?? 'Live stream'} onEnded={setProblem} />
         </LiveKitRoom>
@@ -90,6 +92,20 @@ export default function StreamBroadcast() {
     </View>
   );
 }
+
+// LiveKit's defaults sent the camera as three layers encoded at once, in
+// software, and it stuttered on the owner's phone as the screen share had
+// (MOBILE-21). Only LiveKit's server watches this room, taking one feed for
+// Mux at 720p and 30 fps, so one layer at that size, in H.264, which phones
+// encode in hardware (STREAM-62).
+const BROADCAST_OPTIONS = {
+  videoCaptureDefaults: { resolution: { width: 1280, height: 720, frameRate: 30 } },
+  publishDefaults: {
+    simulcast: false,
+    videoCodec: 'h264' as const,
+    videoEncoding: { maxBitrate: 2_500_000, maxFramerate: 30 },
+  },
+};
 
 function Broadcast({ id, title, onEnded }: { id: string; title: string; onEnded: (message: string) => void }) {
   const state = useConnectionState();
@@ -118,6 +134,15 @@ function Broadcast({ id, title, onEnded }: { id: string; title: string; onEnded:
   const [liveSince, setLiveSince] = useState<number | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const ending = useRef(false);
+  // STREAM-60: the stream's reactions, from each status check and, with chat
+  // on, live from the chat's channel.
+  const reactions = useReactionCount(0);
+  const floating = useFloatingReactions();
+  const takeReactions = reactions.take;
+  const onReaction = (event: { reaction: string; total?: number }) => {
+    reactions.take(event.total);
+    floating.add(event.reaction);
+  };
 
   const camera = tracks.find((track) => track.participant.isLocal);
   const [panel, setPanel] = useState<PanelState | null>(null);
@@ -152,11 +177,12 @@ function Broadcast({ id, title, onEnded }: { id: string; title: string; onEnded:
 
     async function check() {
       try {
-        const { data } = await api.get<{ data: { status: string; chat_enabled?: boolean } }>(
+        const { data } = await api.get<{ data: { status: string; chat_enabled?: boolean; reactions_count?: number } }>(
           `/api/v1/creator/streams/${id}`,
         );
         if (cancelled || ending.current) return;
         if (typeof data.chat_enabled === 'boolean') setChatOn(data.chat_enabled);
+        takeReactions(data.reactions_count);
         if (data.status === 'live') {
           setPhase('live');
           setLiveSince((since) => since ?? Date.now());
@@ -174,7 +200,7 @@ function Broadcast({ id, title, onEnded }: { id: string; title: string; onEnded:
       cancelled = true;
       clearInterval(timer);
     };
-  }, [phase, id, onEnded]);
+  }, [phase, id, onEnded, takeReactions]);
 
   useEffect(() => {
     if (!liveSince) return;
@@ -267,12 +293,14 @@ function Broadcast({ id, title, onEnded }: { id: string; title: string; onEnded:
                 {phase === 'live' ? 'LIVE' : phase === 'starting' ? 'Starting…' : 'Preview'}
               </ThemedText>
             </View>
+            {phase === 'live' ? <ReactionCount count={reactions.count} streamId={Number(id)} /> : null}
           </View>
           {liveSince ? (
             <ThemedText type="small" style={[styles.light, styles.elapsed]}>
               {elapsed(now - liveSince)}
             </ThemedText>
           ) : null}
+          {phase === 'live' ? floating.layer : null}
 
           {split ? (
             // Guests on the panel: one column, as in a guest's own room, so
@@ -284,7 +312,7 @@ function Broadcast({ id, title, onEnded }: { id: string; title: string; onEnded:
               </View>
               <View testID="split-chat" style={styles.splitChat}>
                 {phase === 'preview' || !chatOn ? null : (
-                  <StreamChat streamId={Number(id)} live={phase === 'live'} overlay fill />
+                  <StreamChat streamId={Number(id)} live={phase === 'live'} overlay fill onReaction={onReaction} />
                 )}
               </View>
             </>
@@ -300,7 +328,7 @@ function Broadcast({ id, title, onEnded }: { id: string; title: string; onEnded:
 
               {/* Viewers' chat over the camera once on air; the creator can answer from here. */}
               {phase === 'preview' || !chatOn ? null : (
-                <StreamChat streamId={Number(id)} live={phase === 'live'} overlay />
+                <StreamChat streamId={Number(id)} live={phase === 'live'} overlay onReaction={onReaction} />
               )}
             </>
           )}

@@ -113,13 +113,26 @@ jest.mock('@/components/channel-subscribe', () => {
   };
 });
 
-// The chat has its own tests (stream-chat-test); here it only shows where it appears.
+// The chat has its own tests (stream-chat-test); here it only shows where it
+// appears, and hands over the reactions its live channel hears.
+let mockOnReaction: ((reaction: { reaction: string; total: number }) => void) | undefined;
 jest.mock('@/components/stream-chat', () => {
   const { Text } = jest.requireActual('react-native');
   return {
-    StreamChat: ({ streamId, live, overlay }: { streamId: number; live: boolean; overlay?: boolean }) => (
-      <Text>{`chat for ${streamId} live=${live} overlay=${Boolean(overlay)}`}</Text>
-    ),
+    StreamChat: ({
+      streamId,
+      live,
+      overlay,
+      onReaction,
+    }: {
+      streamId: number;
+      live: boolean;
+      overlay?: boolean;
+      onReaction?: (reaction: { reaction: string; total: number }) => void;
+    }) => {
+      mockOnReaction = onReaction;
+      return <Text>{`chat for ${streamId} live=${live} overlay=${Boolean(overlay)}`}</Text>;
+    },
   };
 });
 
@@ -159,6 +172,9 @@ function respond(...answers: object[]) {
     if (path === '/api/v1/streams/s41') return answers[Math.min(call++, answers.length - 1)];
     if (path === '/api/v1/streams/41/playback-token') return { playback_token: 'tok-2', expires_in: 300 };
     if (path === '/api/v1/streams/41/panel') return { data: mockPanel };
+    if (path === '/api/v1/streams/41/reactions') {
+      return { total: 5, by_type: { heart: 3, clap: 0, like: 0, smile: 0, fire: 2 } };
+    }
     throw new Error(`unexpected ${path}`);
   });
 }
@@ -611,5 +627,174 @@ describe('watching a stream', () => {
     await render(<WatchStream />);
 
     expect(await screen.findByText('We couldn’t find that. It may have been removed.')).toBeTruthy();
+  });
+});
+
+// STREAM-60: viewers react during the stream, and everyone sees the count.
+describe('reactions', () => {
+  const sent = () => mockPost.mock.calls.filter(([path]) => path === '/api/v1/streams/41/reactions');
+
+  test('a live stream shows how many reactions it has had', async () => {
+    respond(payload({}, { reactions_count: 12 }));
+    await render(<WatchStream />);
+
+    expect(await screen.findByLabelText('12 reactions')).toBeTruthy();
+  });
+
+  test('a viewer reacts, and it counts at once', async () => {
+    respond(payload({}, { reactions_count: 12 }));
+    mockPost.mockImplementation(async (path: string) =>
+      path === '/api/v1/streams/41/reactions' ? { reaction: { id: 1, reaction: 'fire' }, total: 20 } : {},
+    );
+    await render(<WatchStream />);
+
+    for (const label of ['React with a heart', 'React with applause', 'React with a thumbs up', 'React with a smile']) {
+      expect(await screen.findByRole('button', { name: label })).toBeTruthy();
+    }
+    await fireEvent.press(screen.getByRole('button', { name: 'React with fire' }));
+
+    expect(sent()).toEqual([['/api/v1/streams/41/reactions', { reaction: 'fire' }]]);
+    // The server's own total then replaces the guess.
+    expect(await screen.findByLabelText('20 reactions')).toBeTruthy();
+  });
+
+  test('a reaction the server refuses is taken back off the count', async () => {
+    respond(payload({}, { reactions_count: 12 }));
+    mockPost.mockImplementation(async (path: string) => {
+      if (path === '/api/v1/streams/41/reactions')
+        throw new ApiError(422, 'Reactions are only available while the stream is live.');
+      return {};
+    });
+    await render(<WatchStream />);
+
+    await fireEvent.press(await screen.findByRole('button', { name: 'React with a heart' }));
+
+    expect(await screen.findByLabelText('12 reactions')).toBeTruthy();
+  });
+
+  test('reactions from everyone else arrive through the live chat', async () => {
+    respond(payload({}, { reactions_count: 12 }));
+    await render(<WatchStream />);
+    await screen.findByLabelText('12 reactions');
+
+    await act(async () => mockOnReaction?.({ reaction: 'clap', total: 31 }));
+
+    expect(screen.getByLabelText('31 reactions')).toBeTruthy();
+  });
+
+  test('without the live channel, the next check brings the count up to date', async () => {
+    jest.useFakeTimers();
+    respond(
+      payload({ playbackToken: 'tok-1' }, { reactions_count: 12 }),
+      payload({ playbackToken: 'tok-2' }, { reactions_count: 15 }),
+    );
+    await render(<WatchStream />);
+    expect(await screen.findByLabelText('12 reactions')).toBeTruthy();
+
+    await act(async () => {
+      jest.advanceTimersByTime(POLL_MS);
+    });
+
+    expect(screen.getByLabelText('15 reactions')).toBeTruthy();
+    // Taking the count does not restart the video.
+    expect(screen.getByText(/protect=true/)).toBeTruthy();
+  });
+
+  test('the creator watching their own stream sees the count but has nothing to press', async () => {
+    mockMeId = 6;
+    respond(payload({}, { reactions_count: 4 }));
+    await render(<WatchStream />);
+
+    expect(await screen.findByLabelText('4 reactions')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'React with a heart' })).toBeNull();
+  });
+
+  test('a replay shows the count the stream ended with, and takes no new reactions', async () => {
+    respond(payload({ playbackId: 'pb-replay', isLive: false }, { status: 'ended', reactions_count: 88 }));
+    await render(<WatchStream />);
+
+    expect(await screen.findByLabelText('88 reactions')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'React with a heart' })).toBeNull();
+  });
+
+  test('a fan who has not unlocked a paid stream cannot react', async () => {
+    respond(lockedPaid);
+    await render(<WatchStream />);
+
+    await screen.findByRole('button', { name: 'Unlock for 15 credits' });
+    expect(screen.queryByRole('button', { name: 'React with a heart' })).toBeNull();
+  });
+
+  // The owner's ask: double tap the picture to send a heart, as on other apps.
+  test('a double tap on the picture sends a heart and counts it', async () => {
+    respond(payload({}, { reactions_count: 12 }));
+    mockPost.mockImplementation(async (path: string) =>
+      path === '/api/v1/streams/41/reactions' ? { reaction: { id: 1, reaction: 'heart' }, total: 13 } : {},
+    );
+    await render(<WatchStream />);
+
+    const picture = await screen.findByTestId('tap-to-react');
+    await fireEvent.press(picture, { nativeEvent: { locationX: 120, locationY: 300 } });
+    await fireEvent.press(picture, { nativeEvent: { locationX: 120, locationY: 300 } });
+
+    expect(sent()).toEqual([['/api/v1/streams/41/reactions', { reaction: 'heart' }]]);
+    expect(await screen.findByLabelText('13 reactions')).toBeTruthy();
+  });
+
+  test('a single tap on the picture sends nothing', async () => {
+    respond(payload({}, { reactions_count: 12 }));
+    await render(<WatchStream />);
+
+    await fireEvent.press(await screen.findByTestId('tap-to-react'));
+
+    expect(sent()).toEqual([]);
+    expect(screen.getByLabelText('12 reactions')).toBeTruthy();
+  });
+
+  test('two taps far apart in time are not a double tap', async () => {
+    jest.useFakeTimers();
+    respond(payload({}, { reactions_count: 12 }));
+    await render(<WatchStream />);
+
+    const picture = await screen.findByTestId('tap-to-react');
+    await fireEvent.press(picture);
+    await act(async () => {
+      jest.advanceTimersByTime(1000);
+    });
+    await fireEvent.press(picture);
+
+    expect(sent()).toEqual([]);
+  });
+
+  test('the creator watching their own stream has no double tap', async () => {
+    mockMeId = 6;
+    respond(payload({}, { reactions_count: 4 }));
+    await render(<WatchStream />);
+
+    await screen.findByLabelText('4 reactions');
+    expect(screen.queryByTestId('tap-to-react')).toBeNull();
+  });
+
+  test('a replay has no double tap', async () => {
+    respond(payload({ playbackId: 'pb-replay', isLive: false }, { status: 'ended', reactions_count: 88 }));
+    await render(<WatchStream />);
+
+    await screen.findByLabelText('88 reactions');
+    expect(screen.queryByTestId('tap-to-react')).toBeNull();
+  });
+
+  // The owner's ask: tapping the count shows how many of each reaction there were.
+  test('tapping the count shows how many of each reaction the stream has had', async () => {
+    respond(payload({}, { reactions_count: 5 }));
+    await render(<WatchStream />);
+
+    await fireEvent.press(await screen.findByRole('button', { name: '5 reactions' }));
+
+    expect(await screen.findByLabelText('❤️ Heart: 3')).toBeTruthy();
+    expect(screen.getByLabelText('🔥 Fire: 2')).toBeTruthy();
+    expect(screen.queryByLabelText(/Smile/)).toBeNull();
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Done' }));
+    expect(screen.queryByLabelText('❤️ Heart: 3')).toBeNull();
   });
 });

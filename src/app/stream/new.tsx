@@ -65,6 +65,9 @@ export default function NewStream() {
         access_level: access,
         credit_cost: paid && price ? Number(price) : undefined,
         chat_enabled: true,
+        // Every app stream comes from the phone, which reaches Mux through
+        // LiveKit's servers, so it can ask for low latency (STREAM-62).
+        stream_config: { low_latency: true },
       });
       router.replace({
         pathname: '/stream/broadcast',

@@ -29,7 +29,15 @@ jest.mock('expo-router', () => {
   };
 });
 
-type Row = { id: number; public_id?: string; title: string; status: string; started_at?: string; ended_at?: string };
+type Row = {
+  id: number;
+  public_id?: string;
+  title: string;
+  status: string;
+  started_at?: string;
+  ended_at?: string;
+  reactions_count?: number;
+};
 
 const page = (data: Row[], last = 1, current = 1) => ({ data, current_page: current, last_page: last });
 
@@ -153,12 +161,39 @@ describe('My streams', () => {
     expect(screen.getByText('theree')).toBeTruthy();
   });
 
-  test('a live stream opens its own page, by its public id', async () => {
+  // Each stream opens its details: how it went, and its title to fix.
+  test('a live, upcoming or past stream opens its details', async () => {
+    serve({ live: [stuck], created: [planned], ended: [replay] });
+    await render(<MyStreams />);
+
+    await fireEvent.press(await screen.findByRole('button', { name: 'Details for theree' }));
+    expect(mockPush).toHaveBeenLastCalledWith({ pathname: '/stream/manage/[id]', params: { id: '29' } });
+
+    await fireEvent.press(tab('Upcoming'));
+    await fireEvent.press(screen.getByRole('button', { name: 'Details for Sunday Q&A' }));
+    expect(mockPush).toHaveBeenLastCalledWith({ pathname: '/stream/manage/[id]', params: { id: '40' } });
+
+    await fireEvent.press(tab('Past'));
+    await fireEvent.press(screen.getByRole('button', { name: 'Details for Masterclass' }));
+    expect(mockPush).toHaveBeenLastCalledWith({ pathname: '/stream/manage/[id]', params: { id: '12' } });
+  });
+
+  // STREAM-60: each stream says how many reactions it has had.
+  test('live and past streams show their reaction counts', async () => {
+    serve({ live: [{ ...stuck, reactions_count: 7 } as Row], ended: [{ ...replay, reactions_count: 1 } as Row] });
+    await render(<MyStreams />);
+
+    expect(await screen.findByText(/7 reactions/)).toBeTruthy();
+    await fireEvent.press(tab('Past'));
+    expect(screen.getByText(/1 reaction\b/)).toBeTruthy();
+  });
+
+  test('chat moderators and word filters are one tap away', async () => {
     serve({ live: [stuck] });
     await render(<MyStreams />);
 
-    await fireEvent.press(await screen.findByRole('button', { name: 'Open theree' }));
-    expect(mockPush).toHaveBeenCalledWith({ pathname: '/stream/[id]', params: { id: 'Devndaak545Teajv' } });
+    await fireEvent.press(await screen.findByRole('button', { name: 'Chat moderators and filters' }));
+    expect(mockPush).toHaveBeenCalledWith('/stream/moderation');
   });
 
   test('an upcoming stream goes live from the phone camera', async () => {

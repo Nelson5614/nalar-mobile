@@ -39,7 +39,7 @@ jest.mock('expo-web-browser', () => ({ openBrowserAsync: jest.fn() }));
 const mockKeepAwake = jest.fn();
 const mockCamera = jest.fn();
 const mockPatch = jest.fn();
-let mockRoomProps: { video?: boolean; audio?: boolean } = {};
+let mockRoomProps: { video?: boolean; audio?: boolean; options?: Record<string, any> } = {};
 let mockCameraOn = true;
 jest.mock('expo-keep-awake', () => ({ useKeepAwake: (...args: unknown[]) => mockKeepAwake(...args) }));
 
@@ -122,6 +122,8 @@ describe('setting up a stream', () => {
         access_level: 'public',
         credit_cost: undefined,
         chat_enabled: true,
+        // STREAM-62: a phone stream asks Mux for low latency.
+        stream_config: { low_latency: true },
       }),
     );
     expect(mockReplace).toHaveBeenCalledWith({
@@ -187,6 +189,22 @@ describe('broadcasting', () => {
     await screen.findByRole('button', { name: 'Go live' });
     expect(mockRoomProps.video).toBe(false);
     expect(mockRoomProps.audio).toBe(true);
+  });
+
+  // The camera went out as three layers encoded at once, so it stuttered on
+  // the owner's phone, as the screen share did (MOBILE-21). LiveKit's server
+  // takes one feed for Mux, so one 720p layer at 30 fps, in H.264, which
+  // phones encode in hardware.
+  test('the camera is published as one 720p layer at 30 frames a second, in H.264', async () => {
+    mockPost.mockResolvedValueOnce({ data: { token: 'jwt', livekit_host: 'wss://live.test', room: 'stream-41' } });
+    await render(<StreamBroadcast />);
+    await screen.findByRole('button', { name: 'Go live' });
+
+    const { videoCaptureDefaults, publishDefaults } = mockRoomProps.options ?? {};
+    expect(videoCaptureDefaults.resolution).toMatchObject({ width: 1280, height: 720, frameRate: 30 });
+    expect(publishDefaults.simulcast).toBe(false);
+    expect(publishDefaults.videoCodec).toBe('h264');
+    expect(publishDefaults.videoEncoding).toMatchObject({ maxFramerate: 30 });
   });
 
   // Alone on camera the screen drew the camera directly, so turning it off
@@ -372,6 +390,46 @@ describe('broadcasting', () => {
     expect(mockReplace).toHaveBeenCalledWith('/');
   });
 
+  // STREAM-60: the creator sees the stream's reactions while live.
+  test('once live, the creator sees how many reactions the stream has had, kept up as it goes', async () => {
+    mockPost
+      .mockResolvedValueOnce({ data: { token: 'jwt', livekit_host: 'wss://live.test', room: 'stream-41' } })
+      .mockResolvedValueOnce({ data: { status: 'created' } });
+    mockGet.mockImplementation(async (path: string) =>
+      path === '/api/v1/creator/streams/41' ? { data: { id: 41, status: 'live', reactions_count: 5 } } : { data: null },
+    );
+    await render(<StreamBroadcast />);
+    expect(screen.queryByLabelText(/reactions?$/)).toBeNull();
+
+    await fireEvent.press(await screen.findByRole('button', { name: 'Go live' }));
+    expect(await screen.findByLabelText('5 reactions', {}, { timeout: 5000 })).toBeTruthy();
+
+    mockGet.mockImplementation(async (path: string) =>
+      path === '/api/v1/creator/streams/41' ? { data: { id: 41, status: 'live', reactions_count: 9 } } : { data: null },
+    );
+    expect(await screen.findByLabelText('9 reactions', {}, { timeout: 5000 })).toBeTruthy();
+  }, 15000);
+
+  test('the creator taps the count to see each kind of reaction', async () => {
+    mockPost
+      .mockResolvedValueOnce({ data: { token: 'jwt', livekit_host: 'wss://live.test', room: 'stream-41' } })
+      .mockResolvedValueOnce({ data: { status: 'created' } });
+    mockGet.mockImplementation(async (path: string) => {
+      if (path === '/api/v1/creator/streams/41') return { data: { id: 41, status: 'live', reactions_count: 4 } };
+      if (path === '/api/v1/streams/41/reactions') {
+        return { total: 4, by_type: { heart: 1, clap: 3, like: 0, smile: 0, fire: 0 } };
+      }
+      return { data: null };
+    });
+    await render(<StreamBroadcast />);
+    await fireEvent.press(await screen.findByRole('button', { name: 'Go live' }));
+
+    await fireEvent.press(await screen.findByRole('button', { name: '4 reactions' }, { timeout: 5000 }));
+
+    expect(await screen.findByLabelText('👏 Clap: 3')).toBeTruthy();
+    expect(screen.getByLabelText('❤️ Heart: 1')).toBeTruthy();
+  }, 15000);
+
   test('ending asks first, then ends the stream for everyone', async () => {
     const alert = jest.spyOn(Alert, 'alert');
     mockPost
@@ -406,7 +464,9 @@ describe('broadcasting', () => {
     const buttons = alert.mock.calls[0][2] as { text: string; onPress?: () => void }[];
     await act(async () => buttons.find((b) => b.text === 'End stream')?.onPress?.());
 
-    expect(await screen.findByText('We could not end the stream right now. Please try again in a moment.')).toBeTruthy();
+    expect(
+      await screen.findByText('We could not end the stream right now. Please try again in a moment.'),
+    ).toBeTruthy();
     expect(mockBack).not.toHaveBeenCalled();
     expect(mockReplace).not.toHaveBeenCalled();
     expect(screen.getByRole('button', { name: 'End stream' })).toBeTruthy();

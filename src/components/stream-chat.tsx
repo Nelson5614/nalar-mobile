@@ -10,7 +10,6 @@ import {
   View,
 } from 'react-native';
 
-import { ChatBans } from '@/components/chat-bans';
 import { OptionsSheet, type SheetOption } from '@/components/options-sheet';
 import { LinkedText } from '@/components/linked-text';
 import { ThemedText } from '@/components/themed-text';
@@ -49,7 +48,8 @@ function merge(current: StreamChatMessage[], incoming: StreamChatMessage[]) {
  * creator's broadcast screen (`overlay`). Writing is open only while live, as
  * the server allows; the server also filters and rate-limits every message.
  * The creator and the stream's moderators can pin one message above the chat,
- * highlight messages, remove them, ban their senders and lift those bans.
+ * highlight messages, remove them and ban their senders. Who is banned, and
+ * lifting a ban, are on the stream's details screen.
  */
 export function StreamChat({
   streamId,
@@ -57,6 +57,7 @@ export function StreamChat({
   overlay = false,
   heightRatio = OVERLAY_HEIGHT,
   fill = false,
+  onReaction,
 }: {
   streamId: number;
   live: boolean;
@@ -67,12 +68,19 @@ export function StreamChat({
   // In a half of the screen kept for chat (a stream's panel), the chat fills it
   // and the messages scroll in whatever room is left over the composer.
   fill?: boolean;
+  // Reactions heard on the chat's live channel, for the screen's counter.
+  onReaction?: (event: { reaction: string; total?: number }) => void;
 }) {
   const theme = useTheme();
   const window = useWindowDimensions();
   const { launch } = useSession();
   const realtime = launch?.route === 'home' ? (launch.config.realtime as RealtimeConfig | undefined) : undefined;
   const [messages, setMessages] = useState<StreamChatMessage[] | null>(null);
+  // Held in a ref so a new handler never makes the chat leave and join again.
+  const reactionRef = useRef(onReaction);
+  useEffect(() => {
+    reactionRef.current = onReaction;
+  }, [onReaction]);
   // Kept apart from the list: the pinned message may be older than the
   // latest messages loaded.
   const [pinned, setPinned] = useState<StreamChatMessage | null>(null);
@@ -80,7 +88,6 @@ export function StreamChat({
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
   const [error, setError] = useState('');
-  const [bansOpen, setBansOpen] = useState(false);
   const [menu, setMenu] = useState<{ title: string; message: string; options: SheetOption[] } | null>(null);
   // The server says who may moderate (the creator and the stream's moderators).
   const [canModerate, setCanModerate] = useState(false);
@@ -126,6 +133,7 @@ export function StreamChat({
         setPinned((current) => (current?.id === id ? null : current));
       },
       onViewers: setViewers,
+      onReaction: (event) => reactionRef.current?.(event),
     });
     // A fresh read replaces the list, so messages the creator removed go too.
     const timer = leave ? null : setInterval(fetchLatest, CHAT_POLL_MS);
@@ -212,19 +220,6 @@ export function StreamChat({
   const ink = overlay ? styles.onCamera : undefined;
   const highlight = overlay ? styles.highlightOnCamera : [styles.highlight, { borderLeftColor: theme.primary }];
 
-  const bansButton = canModerate ? (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel="Banned from this chat"
-      hitSlop={8}
-      onPress={() => setBansOpen(true)}
-      style={({ pressed }) => pressed && { opacity: 0.6 }}>
-      <ThemedText type="smallBold" style={overlay ? ink : { color: theme.primary }}>
-        Bans
-      </ThemedText>
-    </Pressable>
-  ) : null;
-
   const pinnedBody = pinned ? (
     <View
       testID="pinned-message"
@@ -254,13 +249,11 @@ export function StreamChat({
             {viewers !== null ? (
               <ThemedText type="small" themeColor="textSecondary">{`${viewers} watching`}</ThemedText>
             ) : null}
-            {bansButton}
           </View>
         </View>
-      ) : viewers !== null || canModerate ? (
+      ) : viewers !== null ? (
         <View style={styles.headSide}>
-          {viewers !== null ? <ThemedText type="smallBold" style={ink}>{`${viewers} watching`}</ThemedText> : null}
-          {bansButton}
+          <ThemedText type="smallBold" style={ink}>{`${viewers} watching`}</ThemedText>
         </View>
       ) : null}
 
@@ -372,7 +365,6 @@ export function StreamChat({
         </ThemedText>
       )}
 
-      {canModerate ? <ChatBans visible={bansOpen} streamId={streamId} onClose={() => setBansOpen(false)} /> : null}
       {menu ? (
         <OptionsSheet
           visible

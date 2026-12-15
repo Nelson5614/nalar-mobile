@@ -23,6 +23,7 @@ type OwnStream = {
   scheduled_start_time?: string | null;
   total_views?: number | null;
   recording_duration_seconds?: number | null;
+  reactions_count?: number | null;
   is_premium?: boolean;
   credit_cost?: number | null;
   access_level?: string | null;
@@ -75,6 +76,7 @@ function access(stream: OwnStream): string {
 }
 
 const views = (count?: number | null) => `${count ?? 0} ${count === 1 ? 'view' : 'views'}`;
+const reactionsOf = (count?: number | null) => `${count ?? 0} ${count === 1 ? 'reaction' : 'reactions'}`;
 
 const pastPage = (page: number) => api.get<Page>(`${BASE}?status=ended&page=${page}`);
 
@@ -125,7 +127,7 @@ function LiveCard({ stream, busy, onOpen, onEnd }: CardProps & { onEnd: () => vo
     <View style={[styles.card, { backgroundColor: theme.backgroundElement }]}>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={`Open ${stream.title}`}
+        accessibilityLabel={`Details for ${stream.title}`}
         onPress={onOpen}
         style={({ pressed }) => pressed && { opacity: 0.85 }}>
         <Thumb stream={stream} style={styles.wideThumb}>
@@ -146,7 +148,10 @@ function LiveCard({ stream, busy, onOpen, onEnd }: CardProps & { onEnd: () => vo
         <ThemedText type="smallBold" style={styles.cardTitle} numberOfLines={2}>
           {stream.title}
         </ThemedText>
-        <Meta icon="eye" text={`${views(stream.total_views)} · ${access(stream)}`} />
+        <Meta
+          icon="eye"
+          text={`${views(stream.total_views)} · ${reactionsOf(stream.reactions_count)} · ${access(stream)}`}
+        />
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={`End ${stream.title}`}
@@ -167,12 +172,16 @@ function LiveCard({ stream, busy, onOpen, onEnd }: CardProps & { onEnd: () => vo
   );
 }
 
-function UpcomingCard({ stream, busy, onCancel }: Omit<CardProps, 'onOpen'> & { onCancel: () => void }) {
+function UpcomingCard({ stream, busy, onOpen, onCancel }: CardProps & { onCancel: () => void }) {
   const theme = useTheme();
   const planned = stream.scheduled_start_time ? new Date(stream.scheduled_start_time) : null;
   return (
     <View style={[styles.card, styles.cardBody, { backgroundColor: theme.backgroundElement }]}>
-      <View style={styles.upcomingTop}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`Details for ${stream.title}`}
+        onPress={onOpen}
+        style={({ pressed }) => [styles.upcomingTop, pressed && { opacity: 0.8 }]}>
         <View style={[styles.dateTile, { backgroundColor: theme.background }]}>
           {planned ? (
             <>
@@ -194,7 +203,7 @@ function UpcomingCard({ stream, busy, onCancel }: Omit<CardProps, 'onOpen'> & { 
           <Meta icon="clock" text={planned ? when(stream.scheduled_start_time)! : 'Ready whenever you are'} />
           <Chip text={access(stream)} />
         </View>
-      </View>
+      </Pressable>
       <View style={styles.buttonRow}>
         <View style={styles.grow}>
           <Button
@@ -232,7 +241,7 @@ function PastRow({ stream, busy, onOpen, onDelete }: CardProps & { onDelete: () 
     <View style={styles.pastRow}>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={`Open ${stream.title}`}
+        accessibilityLabel={`Details for ${stream.title}`}
         onPress={onOpen}
         style={({ pressed }) => [styles.pastMain, pressed && { opacity: 0.8 }]}>
         <Thumb stream={stream} style={styles.smallThumb}>
@@ -249,7 +258,13 @@ function PastRow({ stream, busy, onOpen, onDelete }: CardProps & { onDelete: () 
             {stream.title}
           </ThemedText>
           <ThemedText type="small" themeColor="textSecondary" numberOfLines={1}>
-            {[date(stream.ended_at ?? stream.started_at), views(stream.total_views)].filter(Boolean).join(' · ')}
+            {[
+              date(stream.ended_at ?? stream.started_at),
+              views(stream.total_views),
+              reactionsOf(stream.reactions_count),
+            ]
+              .filter(Boolean)
+              .join(' · ')}
           </ThemedText>
         </View>
       </Pressable>
@@ -411,8 +426,10 @@ export default function MyStreams() {
       .finally(() => setLoadingMore(false));
   }
 
+  // Each stream's details: how it went and its title to fix. Watching it is
+  // one more tap from there.
   const open = (stream: OwnStream) =>
-    router.push({ pathname: '/stream/[id]', params: { id: stream.public_id ?? String(stream.id) } });
+    router.push({ pathname: '/stream/manage/[id]', params: { id: String(stream.id) } });
 
   const counts = groups
     ? { live: groups.live.length, upcoming: groups.upcoming.length, past: groups.past.length }
@@ -456,6 +473,25 @@ export default function MyStreams() {
           </ThemedText>
         </Pressable>
       </View>
+
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Chat moderators and filters"
+        onPress={() => router.push('/stream/moderation')}
+        style={({ pressed }) => [
+          styles.linkRow,
+          { backgroundColor: theme.backgroundElement },
+          pressed && { opacity: 0.7 },
+        ]}>
+        <SymbolView name="checkmark.shield.fill" size={18} tintColor={theme.primary} />
+        <View style={styles.grow}>
+          <ThemedText type="smallBold">Chat moderators and filters</ThemedText>
+          <ThemedText type="small" themeColor="textSecondary">
+            Who can moderate your chats, and words to hide or replace
+          </ThemedText>
+        </View>
+        <SymbolView name="chevron.right" size={14} tintColor={theme.textSecondary} />
+      </Pressable>
 
       {error ? (
         <View style={styles.message}>
@@ -534,6 +570,7 @@ export default function MyStreams() {
                   key={stream.id}
                   stream={stream}
                   busy={busy === stream.id}
+                  onOpen={() => open(stream)}
                   onCancel={() => cancel(stream)}
                 />
               ))}
@@ -591,6 +628,7 @@ const styles = StyleSheet.create({
   heroText: { color: 'rgba(255,255,255,0.85)' },
   heroButton: { backgroundColor: '#fff', borderRadius: 999, paddingHorizontal: Spacing.three, paddingVertical: 10 },
 
+  linkRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.three, borderRadius: 14, padding: Spacing.three },
   tabs: { flexDirection: 'row', borderRadius: 12, padding: 4, gap: 4 },
   tab: {
     flex: 1,

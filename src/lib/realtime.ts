@@ -107,6 +107,8 @@ export type StreamChatEvents = {
   // The creator removed a message; it goes for everyone.
   onRemoved: (messageId: number) => void;
   onViewers: (count: number) => void;
+  // A viewer reacted; `total` is the stream's count so far (STREAM-60).
+  onReaction?: (event: { reaction: string; total?: number }) => void;
 };
 
 /**
@@ -133,7 +135,10 @@ export function joinStreamChat(
     .joining(() => events.onViewers(++viewers))
     .leaving(() => events.onViewers((viewers = Math.max(0, viewers - 1))))
     .listen('.StreamChatMessageSent', (e: { chatMessage: StreamChatMessage }) => events.onMessage(e.chatMessage))
-    .listen('.StreamChatMessageModerated', (e: { message_id: number }) => events.onRemoved(e.message_id));
+    .listen('.StreamChatMessageModerated', (e: { message_id: number }) => events.onRemoved(e.message_id))
+    .listen('.StreamReactionSent', (e: { reaction: string; total?: number }) =>
+      events.onReaction?.({ reaction: e.reaction, total: e.total }),
+    );
 
   return () => echo?.leave(name);
 }

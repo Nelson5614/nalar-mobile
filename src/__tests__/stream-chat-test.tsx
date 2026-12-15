@@ -8,7 +8,12 @@ const mockGet = jest.fn();
 const mockPost = jest.fn();
 const mockLeave = jest.fn();
 let mockRealtime: object | undefined = { key: 'k', host: 'nalar.test', port: 8080, scheme: 'http' };
-let mockEvents: { onMessage: (m: object) => void; onRemoved: (id: number) => void; onViewers: (n: number) => void };
+let mockEvents: {
+  onMessage: (m: object) => void;
+  onRemoved: (id: number) => void;
+  onViewers: (n: number) => void;
+  onReaction?: (r: { reaction: string; total?: number }) => void;
+};
 
 jest.mock('@/lib/session', () => ({
   api: {
@@ -187,16 +192,15 @@ describe('<StreamChat /> moderation', () => {
     expect(screen.queryByTestId('highlighted-1')).toBeNull();
   });
 
-  test('the creator opens the list of who is banned', async () => {
-    mockGet.mockImplementation(async (path: string) =>
-      path.endsWith('/chat/banned') ? [] : moderating(msg(1, 'rude')),
-    );
+  // The owner found "Bans" over the live chat unclear. Who is banned, and
+  // lifting it, now sit on the stream's details screen instead.
+  test('the live chat has no Bans button, even for the creator', async () => {
+    mockGet.mockResolvedValue(moderating(msg(1, 'rude')));
     await render(<StreamChat streamId={41} live overlay />);
 
-    await fireEvent.press(await screen.findByRole('button', { name: 'Banned from this chat' }));
-
-    expect(await screen.findByText('Nobody is banned from this chat.')).toBeTruthy();
-    expect(mockGet).toHaveBeenCalledWith('/api/v1/streams/41/chat/banned');
+    await screen.findByText('rude');
+    expect(screen.queryByText('Bans')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Banned from this chat' })).toBeNull();
   });
 
   test('viewers cannot moderate', async () => {
@@ -463,5 +467,30 @@ describe('<StreamChat /> links', () => {
     await fireEvent.press(within(pinned).getByRole('link', { name: 'https://nalar.africa/support' }));
 
     expect(mockPush).toHaveBeenCalledWith('/support');
+  });
+});
+
+// STREAM-60: the chat's live channel also carries reactions; the screen counts them.
+describe('<StreamChat /> reactions', () => {
+  test('passes on each reaction its live channel hears, with the total', async () => {
+    const onReaction = jest.fn();
+    await render(<StreamChat streamId={41} live overlay onReaction={onReaction} />);
+    await screen.findByText('Hello from Maseru');
+
+    await act(async () => mockEvents.onReaction?.({ reaction: 'fire', total: 9 }));
+
+    expect(onReaction).toHaveBeenCalledWith({ reaction: 'fire', total: 9 });
+  });
+
+  test('a new handler does not make the chat join again', async () => {
+    const { rerender } = await render(<StreamChat streamId={41} live overlay onReaction={jest.fn()} />);
+    await screen.findByText('Hello from Maseru');
+    const second = jest.fn();
+
+    await rerender(<StreamChat streamId={41} live overlay onReaction={second} />);
+    await act(async () => mockEvents.onReaction?.({ reaction: 'heart', total: 2 }));
+
+    expect(mockLeave).not.toHaveBeenCalled();
+    expect(second).toHaveBeenCalledWith({ reaction: 'heart', total: 2 });
   });
 });

@@ -1,7 +1,7 @@
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { SymbolView } from '@/components/icon';
 import * as WebBrowser from 'expo-web-browser';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, AppState, Pressable, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -9,6 +9,15 @@ import { ChannelSubscribe } from '@/components/channel-subscribe';
 import { LiveRoom } from '@/components/live-room';
 import ProtectedVideo from '@/components/protected-video';
 import { StreamChat } from '@/components/stream-chat';
+import {
+  postReaction,
+  ReactionBar,
+  ReactionCount,
+  useDoubleTap,
+  useFloatingReactions,
+  useReactionCount,
+  type Point,
+} from '@/components/stream-reactions';
 import { ThemedText } from '@/components/themed-text';
 import { Avatar, Button, ErrorText, KeyboardLift } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
@@ -26,6 +35,8 @@ type StreamWatch = {
     status: string;
     credit_cost?: number | null;
     chat_enabled?: boolean;
+    // How many reactions the stream has had (STREAM-60).
+    reactions_count?: number;
     creator: { id: number; name: string; profile_photo_url?: string | null };
   };
   playbackId: string | null;
@@ -99,6 +110,9 @@ export default function WatchStream() {
   const data = loaded && 'data' in loaded ? loaded.data : null;
   const status = data?.stream.status;
   const streamId = data?.stream.id;
+  const reactions = useReactionCount(data?.stream.reactions_count);
+  const floating = useFloatingReactions();
+  const takeReactions = reactions.take;
 
   // Each read mints a fresh token, so a poll only takes over when the stream
   // has started or ended; otherwise the player would restart every time.
@@ -122,6 +136,8 @@ export default function WatchStream() {
         show(result);
         return;
       }
+      // Without the live channel this is how the count keeps up.
+      takeReactions(result.data.stream.reactions_count);
       // The creator may turn chat off or on while live. Take just that, so
       // the player keeps its token and does not restart.
       const chatEnabled = result.data.stream.chat_enabled;
@@ -135,7 +151,7 @@ export default function WatchStream() {
       cancelled = true;
       clearInterval(timer);
     };
-  }, [id, status]);
+  }, [id, status, takeReactions]);
 
   const renewing = status === 'live' && Boolean(data?.hasAccess && data.playbackToken);
   useEffect(() => {
@@ -205,6 +221,23 @@ export default function WatchStream() {
   const watchingLive = Boolean(data?.hasAccess && status === 'live');
   // The creator watching their own stream is already on it, as the server says.
   const ownStream = Boolean(signedIn && data && signedIn.me.id === data.stream.creator.id);
+
+  // A double tap on the picture sends a heart, from where it was tapped
+  // (owner's request). Counted at once; a refusal takes it back off.
+  const { bump, take } = reactions;
+  const addFloat = floating.add;
+  const heart = useCallback(
+    (at: Point | undefined) => {
+      if (streamId === undefined) return;
+      bump(1);
+      addFloat('heart', at);
+      postReaction(streamId, 'heart')
+        .then(take)
+        .catch(() => bump(-1));
+    },
+    [streamId, bump, take, addFloat],
+  );
+  const onPictureTap = useDoubleTap(heart);
   useEffect(() => {
     if (!watchingLive || streamId === undefined) return;
     let cancelled = false;
@@ -296,14 +329,47 @@ export default function WatchStream() {
       ) : (
         <>
           <Player data={loaded.data} token={token} watermark={watermark} wallet={wallet} onUnlocked={afterUnlock} />
+          {watchingLive && !ownStream ? (
+            // Screen readers use the reaction buttons; this layer is for the double tap.
+            <Pressable
+              testID="tap-to-react"
+              accessible={false}
+              onPress={onPictureTap}
+              style={StyleSheet.absoluteFill}
+            />
+          ) : null}
+          {watchingLive ? floating.layer : null}
           <KeyboardLift style={styles.overlay} pointerEvents="box-none">
             <SafeAreaView style={styles.overlayInner} pointerEvents="box-none">
-              <TopBar data={loaded.data} />
+              <TopBar data={loaded.data} reactions={loaded.data.stream.status === 'created' ? null : reactions.count} />
               <View style={styles.spacer} pointerEvents="none" />
+              {watchingLive && !ownStream ? (
+                <View style={styles.reactionSide} pointerEvents="box-none">
+                  <ReactionBar
+                    streamId={loaded.data.stream.id}
+                    onSent={(key) => {
+                      reactions.bump(1);
+                      floating.add(key);
+                    }}
+                    onTotal={reactions.take}
+                    onFailed={() => reactions.bump(-1)}
+                  />
+                </View>
+              ) : null}
               {watchingLive && fanPanel && !ownStream ? (
                 <PanelAsk panel={fanPanel} error={panelError} onAsk={askToJoin} onCancel={stepOff} />
               ) : null}
-              {chatting ? <StreamChat streamId={chatting.stream.id} live overlay /> : null}
+              {chatting ? (
+                <StreamChat
+                  streamId={chatting.stream.id}
+                  live
+                  overlay
+                  onReaction={(event) => {
+                    reactions.take(event.total);
+                    floating.add(event.reaction);
+                  }}
+                />
+              ) : null}
             </SafeAreaView>
           </KeyboardLift>
         </>
@@ -494,7 +560,7 @@ function LockedPanel({
 }
 
 /** The creator and the stream's state across the top, as on a TikTok live, with a way out. */
-function TopBar({ data }: { data: StreamWatch }) {
+function TopBar({ data, reactions }: { data: StreamWatch; reactions: number | null }) {
   const { stream } = data;
   const label =
     stream.status === 'live'
@@ -527,6 +593,7 @@ function TopBar({ data }: { data: StreamWatch }) {
           {label}
         </ThemedText>
       </View>
+      {reactions !== null ? <ReactionCount count={reactions} streamId={stream.id} /> : null}
       <Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={leave} hitSlop={8} style={styles.close}>
         <SymbolView name="xmark" tintColor="#fff" size={18} />
       </Pressable>
@@ -553,6 +620,8 @@ const styles = StyleSheet.create({
   overlay: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 },
   overlayInner: { flex: 1, paddingBottom: Spacing.two },
   spacer: { flex: 1 },
+  // Down the right of the picture, clear of the chat at the bottom.
+  reactionSide: { position: 'absolute', right: Spacing.two, bottom: '38%' },
   panel: {
     position: 'absolute',
     top: 0,
