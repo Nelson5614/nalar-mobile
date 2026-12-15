@@ -107,9 +107,9 @@ describe('Creator Studio', () => {
     await fireEvent.press(screen.getByRole('button', { name: 'Consultations' }));
     expect(mockPush).toHaveBeenCalledWith('/consultations/manage');
 
-    // Streams go live from the phone camera now; OBS stays on the web.
+    // Streams opens the creator's own streams, where Go live is one button.
     await fireEvent.press(screen.getByRole('button', { name: 'Streams' }));
-    expect(mockPush).toHaveBeenCalledWith('/stream/new');
+    expect(mockPush).toHaveBeenCalledWith('/stream/mine');
     expect(mockOpen).not.toHaveBeenCalled();
   });
 });

@@ -20,8 +20,8 @@ const SECTIONS: Section[] = [
     name: 'Streams',
     tab: 'streams',
     icon: 'dot.radiowaves.left.and.right',
-    path: '/stream/new',
-    about: 'Go live from your camera',
+    path: '/stream/mine',
+    about: 'Go live, end a stream and see past ones',
   },
   {
     name: 'Series',

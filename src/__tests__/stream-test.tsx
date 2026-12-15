@@ -389,4 +389,26 @@ describe('broadcasting', () => {
     expect(mockPost).toHaveBeenLastCalledWith('/api/v1/creator/streams/41/end');
     expect(mockBack).toHaveBeenCalled();
   }, 10000);
+
+  // STREAM-58: a failed end used to close the screen anyway, leaving the
+  // stream LIVE on the feed with nothing on the phone to end it from.
+  test('a stream that will not end keeps the creator on screen and says why', async () => {
+    const alert = jest.spyOn(Alert, 'alert');
+    mockPost
+      .mockResolvedValueOnce({ data: { token: 'jwt', livekit_host: 'wss://live.test', room: 'stream-41' } })
+      .mockResolvedValueOnce({ data: { status: 'created' } })
+      .mockRejectedValueOnce(new ApiError(502, 'We could not end the stream right now. Please try again in a moment.'));
+    mockGet.mockResolvedValue({ data: { id: 41, status: 'live' } });
+    await render(<StreamBroadcast />);
+    await fireEvent.press(await screen.findByRole('button', { name: 'Go live' }));
+    await fireEvent.press(await screen.findByRole('button', { name: 'End stream' }, { timeout: 5000 }));
+
+    const buttons = alert.mock.calls[0][2] as { text: string; onPress?: () => void }[];
+    await act(async () => buttons.find((b) => b.text === 'End stream')?.onPress?.());
+
+    expect(await screen.findByText('We could not end the stream right now. Please try again in a moment.')).toBeTruthy();
+    expect(mockBack).not.toHaveBeenCalled();
+    expect(mockReplace).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'End stream' })).toBeTruthy();
+  }, 10000);
 });

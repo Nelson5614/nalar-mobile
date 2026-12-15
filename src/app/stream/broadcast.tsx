@@ -204,7 +204,16 @@ function Broadcast({ id, title, onEnded }: { id: string; title: string; onEnded:
         style: 'destructive',
         onPress: async () => {
           ending.current = true;
-          await api.post(`/api/v1/creator/streams/${id}/end`).catch(() => {});
+          setError('');
+          try {
+            await api.post(`/api/v1/creator/streams/${id}/end`);
+          } catch (e) {
+            // Leaving now would keep the stream LIVE with no way to end it
+            // from the phone, so stay and let the creator try again (STREAM-58).
+            ending.current = false;
+            setError(messageOf(e));
+            return;
+          }
           leave();
         },
       },
