@@ -9,13 +9,16 @@ import { useTheme } from '@/hooks/use-theme';
 import { ApiError } from '@/lib/api';
 import { api } from '@/lib/session';
 import { serviceLength } from '@/lib/time';
-import type { AvailabilityBlock, ConsultationMenu, ConsultationService, ConsultationVenue } from '@/lib/types';
+import { SymbolView } from '@/components/icon';
+import { groupHours, stillOffered, todayIn, type HoursGroup } from '@/lib/consultation-hours';
+import type { ConsultationMenu, ConsultationService, ConsultationVenue } from '@/lib/types';
 
-const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const messageOf = (e: unknown) => (e instanceof ApiError ? e.message : 'Something went wrong. Please try again.');
-const hhmm = (time: string) => time.slice(0, 5);
-const blockLabel = (block: AvailabilityBlock) =>
-  `${DAY_NAMES[block.day_of_week]} ${hhmm(block.start_time)} to ${hhmm(block.end_time)}`;
+
+/** The hours clients can still book a service in, grouped to read at a glance. */
+function hoursOf(service: ConsultationService): HoursGroup[] {
+  return groupHours((service.availability ?? []).filter((block) => stillOffered(block, todayIn(block.timezone))));
+}
 
 type Settings = { min_notice_minutes: number; notice_choices: number[]; instant_enabled: boolean };
 type Instant = { id: number; public_id: string; title: string | null; price_credits: number; share_url: string };
@@ -37,13 +40,13 @@ export function noticeLabel(minutes: number): string {
 }
 
 // The web Creator Studio's Consultations tab (ConsultationsManager.vue): the
-// services clients book, where in-person clients come, and the weekly hours
-// any service can be booked in.
+// services clients book, each with its own hours, and where in-person clients
+// come. Hours are set in each service's form since FEATURE_PLAN §6 was revised
+// on 2026-12-04; the creator-wide hours and their endpoint are gone (CONSULT-20).
 export default function ManageConsultations() {
   const theme = useTheme();
   const [menu, setMenu] = useState<ConsultationMenu | null>(null);
   const [venue, setVenue] = useState<ConsultationVenue | null>(null);
-  const [hours, setHours] = useState<AvailabilityBlock[]>([]);
   const [error, setError] = useState('');
   const [address, setAddress] = useState({ area_label: '', address: '', directions: '' });
   const [venueNote, setVenueNote] = useState('');
@@ -59,10 +62,9 @@ export default function ManageConsultations() {
 
   const load = useCallback(async () => {
     try {
-      const [menuResponse, venueResponse, hoursResponse] = await Promise.all([
+      const [menuResponse, venueResponse] = await Promise.all([
         api.get<{ data: ConsultationMenu }>('/api/v1/consultations/services'),
         api.get<{ data: ConsultationVenue | null }>('/api/v1/consultations/venue'),
-        api.get<{ data: AvailabilityBlock[] }>('/api/v1/consultations/availability'),
       ]);
       setMenu(menuResponse.data);
       setVenue(venueResponse.data);
@@ -71,7 +73,6 @@ export default function ManageConsultations() {
         address: venueResponse.data?.address ?? '',
         directions: venueResponse.data?.directions ?? '',
       });
-      setHours(hoursResponse.data ?? []);
       setError('');
     } catch (e) {
       setError(messageOf(e));
@@ -183,15 +184,6 @@ export default function ManageConsultations() {
     ]);
   }
 
-  async function removeBlock(block: AvailabilityBlock) {
-    try {
-      await api.delete(`/api/v1/consultations/availability/${block.id}`);
-      setHours((current) => current.filter((item) => item.id !== block.id));
-    } catch (e) {
-      setError(messageOf(e));
-    }
-  }
-
   async function saveVenue() {
     setSavingVenue(true);
     setVenueNote('');
@@ -241,49 +233,95 @@ export default function ManageConsultations() {
                 No services yet. Add one so clients can book you.
               </ThemedText>
             ) : (
-              menu.services.map((service) => (
-                <View key={service.public_id} style={[styles.row, { borderColor: theme.backgroundElement }]}>
-                  <View style={styles.grow}>
-                    <ThemedText>{service.title}</ThemedText>
-                    <ThemedText type="small" themeColor="textSecondary">
-                      {`${service.mode === 'in_person' ? 'In person' : 'Online'} · ${serviceLength(service.duration_minutes)} · ${service.price_credits} credits`}
-                    </ThemedText>
+              menu.services.map((service) => {
+                const hours = hoursOf(service);
+                return (
+                  <View key={service.public_id} style={[styles.service, { backgroundColor: theme.backgroundElement }]}>
+                    <View style={styles.serviceTop}>
+                      <View style={styles.grow}>
+                        <ThemedText type="smallBold" style={styles.serviceTitle}>
+                          {service.title}
+                        </ThemedText>
+                        <ThemedText type="small" themeColor="textSecondary">
+                          {`${service.mode === 'in_person' ? 'In person' : 'Online'} · ${serviceLength(service.duration_minutes)} · ${service.price_credits} credits`}
+                        </ThemedText>
+                      </View>
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={`Edit ${service.title}`}
+                        hitSlop={8}
+                        onPress={() =>
+                          router.push({ pathname: '/consultations/service', params: { id: service.public_id } })
+                        }
+                        style={[styles.pill, { backgroundColor: theme.background }]}>
+                        <ThemedText type="smallBold" style={{ color: theme.primary }}>
+                          Edit
+                        </ThemedText>
+                      </Pressable>
+                    </View>
+
+                    {hours.length ? (
+                      <View style={[styles.hoursBox, { backgroundColor: theme.background }]}>
+                        <ThemedText type="small" themeColor="textSecondary" style={styles.hoursHeading}>
+                          BOOKABLE
+                        </ThemedText>
+                        {hours.map((group) => (
+                          <View
+                            key={`${group.label}-${group.hours}`}
+                            accessible
+                            accessibilityLabel={`${group.label}, ${group.hours}${group.weekly ? ', every week' : ''}`}
+                            style={styles.hoursRow}>
+                            <SymbolView
+                              name={group.weekly ? 'clock' : 'calendar'}
+                              size={15}
+                              tintColor={theme.primary}
+                            />
+                            <ThemedText type="smallBold" style={styles.grow} numberOfLines={1}>
+                              {group.label}
+                            </ThemedText>
+                            <ThemedText type="small" themeColor="textSecondary">
+                              {group.hours}
+                            </ThemedText>
+                          </View>
+                        ))}
+                      </View>
+                    ) : (
+                      <View style={styles.noHours}>
+                        <ThemedText type="small" style={styles.noHoursText}>
+                          No hours set, so clients can’t book this yet. Edit it to add some.
+                        </ThemedText>
+                      </View>
+                    )}
+
+                    <View style={styles.serviceActions}>
+                      {settings.instant_enabled && service.mode === 'online' ? (
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel={`Start ${service.title} now`}
+                          accessibilityState={{ busy: starting === service.public_id }}
+                          disabled={starting !== null}
+                          hitSlop={8}
+                          onPress={() => startNow(service)}
+                          style={[styles.pill, { backgroundColor: theme.primary }]}>
+                          <ThemedText type="smallBold" style={styles.onPrimary}>
+                            {starting === service.public_id ? 'Starting…' : 'Start now'}
+                          </ThemedText>
+                        </Pressable>
+                      ) : null}
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={`Remove ${service.title}`}
+                        hitSlop={8}
+                        onPress={() => confirmRemove(service)}
+                        style={styles.remove}>
+                        <ThemedText type="small" style={{ color: theme.danger }}>
+                          Remove
+                        </ThemedText>
+                      </Pressable>
+                    </View>
                   </View>
-                  {settings.instant_enabled && service.mode === 'online' ? (
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel={`Start ${service.title} now`}
-                      accessibilityState={{ busy: starting === service.public_id }}
-                      disabled={starting !== null}
-                      hitSlop={8}
-                      onPress={() => startNow(service)}>
-                      <ThemedText type="smallBold" style={{ color: theme.primary }}>
-                        {starting === service.public_id ? 'Starting…' : 'Start now'}
-                      </ThemedText>
-                    </Pressable>
-                  ) : null}
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={`Edit ${service.title}`}
-                    hitSlop={8}
-                    onPress={() =>
-                      router.push({ pathname: '/consultations/service', params: { id: service.public_id } })
-                    }>
-                    <ThemedText type="smallBold" style={{ color: theme.primary }}>
-                      Edit
-                    </ThemedText>
-                  </Pressable>
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={`Remove ${service.title}`}
-                    hitSlop={8}
-                    onPress={() => confirmRemove(service)}>
-                    <ThemedText type="smallBold" style={{ color: theme.danger }}>
-                      Remove
-                    </ThemedText>
-                  </Pressable>
-                </View>
-              ))
+                );
+              })
             )}
             <Button label="Add service" onPress={() => router.push('/consultations/service')} />
           </View>
@@ -378,39 +416,6 @@ export default function ManageConsultations() {
               <Button label="Save address" variant="secondary" busy={savingVenue} onPress={saveVenue} />
             </View>
           ) : null}
-
-          <View style={[styles.card, { borderColor: theme.backgroundElement }]}>
-            <ThemedText type="smallBold">Weekly availability</ThemedText>
-            <ThemedText type="small" themeColor="textSecondary">
-              Clients can book any service that fits inside these weekly blocks.
-            </ThemedText>
-            {hours.length === 0 ? (
-              <ThemedText type="small" themeColor="textSecondary" style={styles.empty}>
-                No availability set.
-              </ThemedText>
-            ) : (
-              hours.map((block) => (
-                <View key={block.id} style={[styles.row, { borderColor: theme.backgroundElement }]}>
-                  <View style={styles.grow}>
-                    <ThemedText>{blockLabel(block)}</ThemedText>
-                    <ThemedText type="small" themeColor="textSecondary">
-                      {block.timezone}
-                    </ThemedText>
-                  </View>
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={`Remove ${blockLabel(block)}`}
-                    hitSlop={8}
-                    onPress={() => removeBlock(block)}>
-                    <ThemedText type="smallBold" style={{ color: theme.danger }}>
-                      Remove
-                    </ThemedText>
-                  </Pressable>
-                </View>
-              ))
-            )}
-            <Button label="Add availability" variant="secondary" onPress={() => router.push('/consultations/hours')} />
-          </View>
         </>
       ) : null}
     </ScrollView>
@@ -437,5 +442,23 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
   },
   grow: { flex: 1, gap: 2 },
+  service: { borderRadius: 14, padding: Spacing.three, gap: Spacing.three },
+  serviceTop: { flexDirection: 'row', alignItems: 'flex-start', gap: Spacing.three },
+  serviceTitle: { fontSize: 16, lineHeight: 22 },
+  pill: { borderRadius: 999, paddingHorizontal: Spacing.three, paddingVertical: 6 },
+  onPrimary: { color: '#fff' },
+  hoursBox: { borderRadius: 10, padding: Spacing.two, paddingHorizontal: Spacing.three, gap: Spacing.two },
+  hoursHeading: { fontSize: 11, lineHeight: 14, letterSpacing: 1, fontWeight: '600' },
+  hoursRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two },
+  noHours: {
+    borderRadius: 10,
+    padding: Spacing.two,
+    backgroundColor: '#FFFBEB',
+    borderWidth: 1,
+    borderColor: '#FDE68A',
+  },
+  noHoursText: { color: '#92400E' },
+  serviceActions: { flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: Spacing.three },
+  remove: { paddingVertical: 6 },
   empty: { paddingVertical: Spacing.three, textAlign: 'center' },
 });

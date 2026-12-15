@@ -537,6 +537,8 @@ export type ConsultationService = {
   mode: 'online' | 'in_person';
   duration_minutes: number;
   price_credits: number;
+  // Each service's own hours (FEATURE_PLAN §6, revised 2026-12-04).
+  availability?: AvailabilityBlock[];
 };
 
 export type ConsultationMenu = {
@@ -549,15 +551,20 @@ export type ConsultationMenu = {
     duration_step: number;
     max_services: number;
     in_person_enabled: boolean;
+    // How far ahead a date in a service's hours may be.
+    max_advance_days?: number;
   };
   earnings: ShopEarnings;
 };
 
 export type ConsultationVenue = { area_label: string; address: string; directions: string | null };
 
+/** One block of a service's hours: a date and times, optionally every week. */
 export type AvailabilityBlock = {
   id: number;
+  date: string;
   day_of_week: number;
+  repeats_weekly: boolean;
   start_time: string;
   end_time: string;
   timezone: string;

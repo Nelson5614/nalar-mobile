@@ -2,7 +2,6 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react-nativ
 import { Alert, Share } from 'react-native';
 
 import CreatorStudio from '@/app/creator-studio';
-import Hours from '@/app/consultations/hours';
 import ManageConsultations from '@/app/consultations/manage';
 import ServiceForm from '@/app/consultations/service';
 import { ApiError } from '@/lib/api';
@@ -42,6 +41,7 @@ const limits = {
   duration_step: 15,
   max_services: 20,
   in_person_enabled: true,
+  max_advance_days: 90,
 };
 
 const menu = (services: object[] = [], extra: object = {}) => ({
@@ -66,7 +66,27 @@ const fade = {
   duration_minutes: 45,
   price_credits: 80,
 };
-const monday = { id: 7, day_of_week: 1, start_time: '09:00:00', end_time: '17:00:00', timezone: 'Africa/Johannesburg' };
+// Each service carries its own hours (FEATURE_PLAN §6, revised 2026-12-04).
+const weekly = {
+  id: 7,
+  date: '2026-12-14',
+  day_of_week: 1,
+  repeats_weekly: true,
+  start_time: '09:00',
+  end_time: '17:00',
+  timezone: 'Africa/Johannesburg',
+};
+const oneOff = {
+  ...weekly,
+  id: 8,
+  date: '2026-12-19',
+  day_of_week: 6,
+  repeats_weekly: false,
+  start_time: '10:00',
+  end_time: '12:00',
+};
+const passed = { ...weekly, id: 9, date: '2026-12-01', day_of_week: 2, repeats_weekly: false };
+const withHours = (service: object, availability: object[]) => ({ ...service, availability });
 
 const settings = (extra: object = {}) => ({
   min_notice_minutes: 0,
@@ -78,7 +98,6 @@ const settings = (extra: object = {}) => ({
 function routeGets(
   services: object[],
   venue: object | null = null,
-  hours: object[] = [],
   prefs: object | null = null,
   running: object | null = null,
 ) {
@@ -89,14 +108,33 @@ function routeGets(
     }
     if (path === '/api/v1/consultations/services') return Promise.resolve(menu(services));
     if (path === '/api/v1/consultations/venue') return Promise.resolve({ data: venue });
-    if (path === '/api/v1/consultations/availability') return Promise.resolve({ data: hours });
     return Promise.reject(new Error(`unexpected ${path}`));
   });
 }
 
+// Only the clock is faked, so "today" is fixed and waitFor still runs.
+const NOW = new Date('2026-12-15T08:00:00Z');
+
 beforeEach(() => {
   jest.clearAllMocks();
   mockParams = {};
+  jest.useFakeTimers({
+    now: NOW,
+    doNotFake: [
+      'setTimeout',
+      'clearTimeout',
+      'setInterval',
+      'clearInterval',
+      'setImmediate',
+      'clearImmediate',
+      'nextTick',
+      'queueMicrotask',
+    ],
+  });
+});
+
+afterEach(() => {
+  jest.useRealTimers();
 });
 
 // The web's Creator Studio tabs; the ones not in the app yet open on the web.
@@ -116,13 +154,18 @@ describe('Creator Studio', () => {
 
 // The web's Consultations manager (Creator/Studio/ConsultationsManager.vue).
 describe('managing consultations', () => {
-  test('lists the services and weekly hours', async () => {
-    routeGets([call], null, [monday]);
+  // The creator-wide hours endpoint is gone; asking for it was the "route
+  // could not be found" error (CONSULT-20).
+  test('lists each service with its own hours, without the old hours endpoint', async () => {
+    routeGets([withHours(call, [weekly, oneOff])]);
     await render(<ManageConsultations />);
 
     expect(await screen.findByText('Brand strategy call')).toBeTruthy();
     expect(screen.getByText('Online · 1 h · 120 credits')).toBeTruthy();
-    expect(screen.getByText('Monday 09:00 to 17:00')).toBeTruthy();
+    expect(screen.getByLabelText('Mondays, 09:00 to 17:00, every week')).toBeTruthy();
+    expect(screen.getByLabelText('Sat 19 Dec, 10:00 to 12:00')).toBeTruthy();
+    expect(mockGet).not.toHaveBeenCalledWith('/api/v1/consultations/availability');
+    expect(screen.queryByText(/couldn|could not be found/i)).toBeNull();
     // No in-person service and no address yet, so no address section.
     expect(screen.queryByText('Where clients come to you')).toBeNull();
   });
@@ -132,10 +175,26 @@ describe('managing consultations', () => {
     await render(<ManageConsultations />);
 
     expect(await screen.findByText('No services yet. Add one so clients can book you.')).toBeTruthy();
-    expect(screen.getByText('No availability set.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Add availability' })).toBeNull();
   });
 
-  test('adds, edits and sets hours from their own screens', async () => {
+  test('weekly hours on Monday to Friday show as one Weekdays row', async () => {
+    const days = ['2026-12-14', '2026-12-15', '2026-12-16', '2026-12-17', '2026-12-18'];
+    routeGets([withHours(call, days.map((date) => ({ ...weekly, date })))]);
+    await render(<ManageConsultations />);
+
+    expect(await screen.findByLabelText('Weekdays, 09:00 to 17:00, every week')).toBeTruthy();
+    expect(screen.queryByText('Mondays')).toBeNull();
+  });
+
+  test('a service with no hours left says clients cannot book it', async () => {
+    routeGets([withHours(call, [passed])]);
+    await render(<ManageConsultations />);
+
+    expect(await screen.findByText('No hours set, so clients can’t book this yet. Edit it to add some.')).toBeTruthy();
+  });
+
+  test('adds and edits services from their own screen', async () => {
     routeGets([call]);
     await render(<ManageConsultations />);
 
@@ -143,8 +202,6 @@ describe('managing consultations', () => {
     expect(mockPush).toHaveBeenCalledWith('/consultations/service');
     await fireEvent.press(screen.getByRole('button', { name: 'Edit Brand strategy call' }));
     expect(mockPush).toHaveBeenCalledWith({ pathname: '/consultations/service', params: { id: 'svc1' } });
-    await fireEvent.press(screen.getByRole('button', { name: 'Add availability' }));
-    expect(mockPush).toHaveBeenCalledWith('/consultations/hours');
   });
 
   test('removing a service asks first and says bookings still go ahead', async () => {
@@ -160,17 +217,6 @@ describe('managing consultations', () => {
 
     expect(mockDelete).toHaveBeenCalledWith('/api/v1/consultations/services/svc1');
     expect(await screen.findByText('No services yet. Add one so clients can book you.')).toBeTruthy();
-  });
-
-  test('removes a block of hours', async () => {
-    routeGets([call], null, [monday]);
-    mockDelete.mockResolvedValue(undefined);
-    await render(<ManageConsultations />);
-
-    await fireEvent.press(await screen.findByRole('button', { name: 'Remove Monday 09:00 to 17:00' }));
-
-    expect(mockDelete).toHaveBeenCalledWith('/api/v1/consultations/availability/7');
-    await waitFor(() => expect(screen.queryByText('Monday 09:00 to 17:00')).toBeNull());
   });
 
   test('with an in-person service the address can be changed', async () => {
@@ -211,13 +257,152 @@ describe('the service form', () => {
     await fireEvent.press(screen.getByRole('button', { name: 'Save service' }));
 
     await waitFor(() => expect(mockBack).toHaveBeenCalled());
+    // A new service starts on weekdays, 09:00 to 17:00: one weekly block per
+    // day, each from the next of that day (today is Tuesday 15 December).
     expect(mockPost).toHaveBeenCalledWith('/api/v1/consultations/services', {
       title: 'Brand strategy call',
       description: '',
       mode: 'online',
       duration_minutes: 60,
       price_credits: 120,
+      availability: [
+        { date: '2026-12-21', start_time: '09:00', end_time: '17:00', repeats_weekly: true },
+        { date: '2026-12-15', start_time: '09:00', end_time: '17:00', repeats_weekly: true },
+        { date: '2026-12-16', start_time: '09:00', end_time: '17:00', repeats_weekly: true },
+        { date: '2026-12-17', start_time: '09:00', end_time: '17:00', repeats_weekly: true },
+        { date: '2026-12-18', start_time: '09:00', end_time: '17:00', repeats_weekly: true },
+      ],
+      timezone: 'Africa/Johannesburg',
     });
+  });
+
+  test('the Every day shortcut offers the same hours all week', async () => {
+    routeGets([]);
+    mockPost.mockResolvedValue({ data: call });
+    await render(<ServiceForm />);
+
+    await fireEvent.changeText(await screen.findByLabelText('Name'), 'Call');
+    expect(screen.getByRole('button', { name: 'Weekdays' }).props.accessibilityState.selected).toBe(true);
+    await fireEvent.press(screen.getByRole('button', { name: 'Every day' }));
+    await fireEvent.changeText(screen.getByLabelText('From'), '08:00');
+    await fireEvent.changeText(screen.getByLabelText('To'), '12:00');
+    await fireEvent.press(screen.getByRole('button', { name: 'Save service' }));
+
+    await waitFor(() => expect(mockPost).toHaveBeenCalled());
+    const sent = mockPost.mock.calls[0][1].availability;
+    expect(sent).toHaveLength(7);
+    expect(
+      sent.every(
+        (b: { start_time: string; end_time: string; repeats_weekly: boolean }) =>
+          b.repeats_weekly && b.start_time === '08:00' && b.end_time === '12:00',
+      ),
+    ).toBe(true);
+  });
+
+  test('editing a weekdays service opens on Weekdays with its times', async () => {
+    mockParams = { id: 'svc1' };
+    const days = ['2026-12-14', '2026-12-15', '2026-12-16', '2026-12-17', '2026-12-18'];
+    routeGets([
+      withHours(
+        call,
+        days.map((date) => ({ ...weekly, date, start_time: '08:00', end_time: '16:00' })),
+      ),
+    ]);
+    await render(<ServiceForm />);
+
+    await screen.findByDisplayValue('Brand strategy call');
+    expect(screen.getByRole('button', { name: 'Weekdays' }).props.accessibilityState.selected).toBe(true);
+    expect(screen.getByLabelText('From').props.value).toBe('08:00');
+    expect(screen.getByLabelText('To').props.value).toBe('16:00');
+  });
+
+  test('hours are set in the form: a date, times, weekly repeat, and more dates', async () => {
+    routeGets([]);
+    mockPost.mockResolvedValue({ data: call });
+    await render(<ServiceForm />);
+
+    await fireEvent.changeText(await screen.findByLabelText('Name'), 'Call');
+    await fireEvent.press(screen.getByRole('button', { name: 'Specific dates' }));
+    expect(screen.getByText('Tue 15 Dec')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Earlier date for hours 1' }).props.accessibilityState.disabled).toBe(
+      true,
+    );
+    await fireEvent.press(screen.getByRole('button', { name: 'Later date for hours 1' }));
+    expect(screen.getByText('Wed 16 Dec')).toBeTruthy();
+    await fireEvent.changeText(screen.getAllByLabelText('From')[0], '13:00');
+    await fireEvent.press(screen.getByRole('switch', { name: 'Repeat every Wednesday' }));
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Add another date' }));
+    expect(screen.getByText('Thu 17 Dec')).toBeTruthy();
+    await fireEvent.press(screen.getByRole('button', { name: 'Save service' }));
+
+    await waitFor(() => expect(mockPost).toHaveBeenCalled());
+    expect(mockPost.mock.calls[0][1].availability).toEqual([
+      { date: '2026-12-16', start_time: '13:00', end_time: '17:00', repeats_weekly: true },
+      { date: '2026-12-17', start_time: '09:00', end_time: '17:00', repeats_weekly: false },
+    ]);
+  });
+
+  test('a date cannot go past the furthest day clients may book ahead', async () => {
+    routeGets([], null);
+    mockGet.mockImplementation((path: string) =>
+      path === '/api/v1/consultations/services'
+        ? Promise.resolve(menu([], { limits: { ...limits, max_advance_days: 1 } }))
+        : Promise.resolve({ data: null }),
+    );
+    await render(<ServiceForm />);
+
+    await fireEvent.press(await screen.findByRole('button', { name: 'Specific dates' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Later date for hours 1' }));
+    expect(screen.getByRole('button', { name: 'Later date for hours 1' }).props.accessibilityState.disabled).toBe(true);
+  });
+
+  test('times are checked before anything is sent', async () => {
+    routeGets([]);
+    await render(<ServiceForm />);
+
+    await fireEvent.changeText(await screen.findByLabelText('Name'), 'Call');
+    await fireEvent.changeText(screen.getByLabelText('To'), '9am');
+    await fireEvent.press(screen.getByRole('button', { name: 'Save service' }));
+    expect(screen.getByText('Enter times as hours and minutes, like 09:00.')).toBeTruthy();
+
+    await fireEvent.changeText(screen.getByLabelText('To'), '08:00');
+    await fireEvent.press(screen.getByRole('button', { name: 'Save service' }));
+    expect(screen.getByText('The end time must be after the start time.')).toBeTruthy();
+    expect(mockPost).not.toHaveBeenCalled();
+  });
+
+  test('a set of hours can be removed while another is left', async () => {
+    routeGets([]);
+    mockPost.mockResolvedValue({ data: call });
+    await render(<ServiceForm />);
+
+    await fireEvent.changeText(await screen.findByLabelText('Name'), 'Call');
+    await fireEvent.press(screen.getByRole('button', { name: 'Specific dates' }));
+    expect(screen.queryByRole('button', { name: 'Remove hours 1' })).toBeNull();
+    await fireEvent.press(screen.getByRole('button', { name: 'Add another date' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Remove hours 1' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Save service' }));
+
+    await waitFor(() => expect(mockPost).toHaveBeenCalled());
+    expect(mockPost.mock.calls[0][1].availability).toEqual([
+      { date: '2026-12-16', start_time: '09:00', end_time: '17:00', repeats_weekly: false },
+    ]);
+  });
+
+  test('the server’s reason for a block shows on that block', async () => {
+    routeGets([]);
+    mockPost.mockRejectedValue(
+      new ApiError(422, 'The given data was invalid.', {
+        'availability.0.end_time': '09:00 to 09:30 is too short for a 60 minute service.',
+      }),
+    );
+    await render(<ServiceForm />);
+
+    await fireEvent.changeText(await screen.findByLabelText('Name'), 'Call');
+    await fireEvent.press(screen.getByRole('button', { name: 'Save service' }));
+
+    expect(await screen.findByText('09:00 to 09:30 is too short for a 60 minute service.')).toBeTruthy();
   });
 
   // The server refuses an in-person service until the address exists, so a
@@ -245,7 +430,7 @@ describe('the service form', () => {
 
   test('editing changes only what future clients book', async () => {
     mockParams = { id: 'svc1' };
-    routeGets([call]);
+    routeGets([withHours(call, [weekly, passed, oneOff])]);
     mockPut.mockResolvedValue({ data: { ...call, price_credits: 150 } });
     await render(<ServiceForm />);
 
@@ -254,12 +439,18 @@ describe('the service form', () => {
     await fireEvent.press(screen.getByRole('button', { name: 'Save service' }));
 
     await waitFor(() => expect(mockBack).toHaveBeenCalled());
+    // Its hours go back as a set, without the one-off date that has passed.
     expect(mockPut).toHaveBeenCalledWith('/api/v1/consultations/services/svc1', {
       title: 'Brand strategy call',
       description: '',
       mode: 'online',
       duration_minutes: 60,
       price_credits: 150,
+      availability: [
+        { date: '2026-12-14', start_time: '09:00', end_time: '17:00', repeats_weekly: true },
+        { date: '2026-12-19', start_time: '10:00', end_time: '12:00', repeats_weekly: false },
+      ],
+      timezone: 'Africa/Johannesburg',
     });
   });
 
@@ -278,50 +469,11 @@ describe('the service form', () => {
   });
 });
 
-describe('adding hours', () => {
-  test('adds the same hours to every weekday', async () => {
-    mockPost.mockResolvedValue({ data: [] });
-    await render(<Hours />);
-
-    await fireEvent.press(screen.getByRole('button', { name: 'Save hours' }));
-
-    await waitFor(() => expect(mockBack).toHaveBeenCalled());
-    expect(mockPost).toHaveBeenCalledWith('/api/v1/consultations/availability', {
-      days: [1, 2, 3, 4, 5],
-      start_time: '09:00',
-      end_time: '17:00',
-      timezone: 'Africa/Johannesburg',
-    });
-  });
-
-  test('adds hours to one day', async () => {
-    mockPost.mockResolvedValue({ data: [] });
-    await render(<Hours />);
-
-    await fireEvent.press(screen.getByRole('button', { name: 'Tuesday' }));
-    await fireEvent.changeText(screen.getByLabelText('Start'), '13:00');
-    await fireEvent.press(screen.getByRole('button', { name: 'Save hours' }));
-
-    await waitFor(() => expect(mockPost).toHaveBeenCalled());
-    expect(mockPost.mock.calls[0][1]).toMatchObject({ days: [2], start_time: '13:00' });
-  });
-
-  test('checks the times before sending anything', async () => {
-    await render(<Hours />);
-
-    await fireEvent.changeText(screen.getByLabelText('Start'), '9am');
-    await fireEvent.press(screen.getByRole('button', { name: 'Save hours' }));
-
-    expect(screen.getByText('Enter times as hours and minutes, like 09:00.')).toBeTruthy();
-    expect(mockPost).not.toHaveBeenCalled();
-  });
-});
-
 // CONSULT-16 and CONSULT-17 on the web's manager: how much notice a booking
 // needs, and a session started right now with a link to share.
 describe('booking notice and instant sessions', () => {
   test('the notice choices show with the saved one picked, and picking another saves it', async () => {
-    routeGets([call], null, [], settings({ min_notice_minutes: 60 }));
+    routeGets([call], null, settings({ min_notice_minutes: 60 }));
     mockPut.mockResolvedValue({ data: settings({ min_notice_minutes: 1440 }) });
     await render(<ManageConsultations />);
 
@@ -340,7 +492,7 @@ describe('booking notice and instant sessions', () => {
   });
 
   test('a notice that does not save goes back to the one before, with the reason', async () => {
-    routeGets([call], null, [], settings({ min_notice_minutes: 60 }));
+    routeGets([call], null, settings({ min_notice_minutes: 60 }));
     mockPut.mockRejectedValue(new ApiError(422, 'Pick one of the notice options in the list.'));
     await render(<ManageConsultations />);
 
@@ -353,7 +505,7 @@ describe('booking notice and instant sessions', () => {
   });
 
   test('Start now shows only for online services when the admin allows it', async () => {
-    routeGets([call, fade], null, [], settings({ instant_enabled: true }));
+    routeGets([call, fade], null, settings({ instant_enabled: true }));
     await render(<ManageConsultations />);
 
     expect(await screen.findByRole('button', { name: 'Start Brand strategy call now' })).toBeTruthy();
@@ -361,7 +513,7 @@ describe('booking notice and instant sessions', () => {
   });
 
   test('without the admin switch there is no Start now', async () => {
-    routeGets([call], null, [], settings());
+    routeGets([call], null, settings());
     await render(<ManageConsultations />);
 
     await screen.findByText('Brand strategy call');
@@ -370,7 +522,7 @@ describe('booking notice and instant sessions', () => {
 
   test('starting now gives a link to share and a way into the room', async () => {
     const share = jest.spyOn(Share, 'share').mockResolvedValue({ action: 'sharedAction', activityType: undefined });
-    routeGets([call], null, [], settings({ instant_enabled: true }));
+    routeGets([call], null, settings({ instant_enabled: true }));
     mockPost.mockResolvedValue({
       data: {
         id: 77,
@@ -398,7 +550,7 @@ describe('booking notice and instant sessions', () => {
   });
 
   test('a session that cannot start says why', async () => {
-    routeGets([call], null, [], settings({ instant_enabled: true }));
+    routeGets([call], null, settings({ instant_enabled: true }));
     mockPost.mockRejectedValue(new ApiError(422, 'You already have a session at this time.'));
     await render(<ManageConsultations />);
 
@@ -418,7 +570,7 @@ describe('booking notice and instant sessions', () => {
   };
 
   test('a session still running shows again when the screen opens', async () => {
-    routeGets([call], null, [], settings({ instant_enabled: true }), running);
+    routeGets([call], null, settings({ instant_enabled: true }), running);
     await render(<ManageConsultations />);
 
     expect(await screen.findByText('Brand strategy call is live')).toBeTruthy();
@@ -428,7 +580,7 @@ describe('booking notice and instant sessions', () => {
 
   test('End session, after a confirm, closes it so another can start', async () => {
     const alert = jest.spyOn(Alert, 'alert');
-    routeGets([call], null, [], settings({ instant_enabled: true }), running);
+    routeGets([call], null, settings({ instant_enabled: true }), running);
     mockPost.mockResolvedValue({ data: { public_id: 'bk77', status: 'completed' } });
     await render(<ManageConsultations />);
 
@@ -445,7 +597,7 @@ describe('booking notice and instant sessions', () => {
 
   test('if ending fails, the session stays and says why', async () => {
     const alert = jest.spyOn(Alert, 'alert');
-    routeGets([call], null, [], settings({ instant_enabled: true }), running);
+    routeGets([call], null, settings({ instant_enabled: true }), running);
     mockPost.mockRejectedValue(new ApiError(422, 'This session has already ended.'));
     await render(<ManageConsultations />);
 
