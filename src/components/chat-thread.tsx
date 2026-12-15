@@ -12,6 +12,7 @@ import { ActivityIndicator, Alert, FlatList, Keyboard, Pressable, StyleSheet, Te
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ActionSheet, Attachment, AttachmentLinks, EmojiSheet, formatDuration } from '@/components/chat';
+import { LinkedText } from '@/components/linked-text';
 import { ThemedText } from '@/components/themed-text';
 import { Avatar, ErrorText, KeyboardLift } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
@@ -19,7 +20,6 @@ import { useTheme } from '@/hooks/use-theme';
 import { ApiError } from '@/lib/api';
 import { formWith, pickDocument, pickPhoto, takePhoto, type Picked, type PickResult } from '@/lib/chat-media';
 import { canCopy, copyText } from '@/lib/clipboard';
-import { openLink, splitLinks } from '@/lib/links';
 import { messageText } from '@/lib/messages';
 import type { ThreadChannel, ThreadEvents } from '@/lib/realtime';
 import { api } from '@/lib/session';
@@ -667,21 +667,11 @@ function Bubble({
         <Attachment message={message} onError={onError} onLongPress={onLongPress} />
       ) : (
         <ThemedText style={mine ? styles.light : undefined}>
-          {splitLinks(messageText(message.body, message.attachment_type)).map((part, i) =>
-            part.url ? (
-              <ThemedText
-                key={i}
-                accessibilityRole="link"
-                accessibilityLabel={part.text}
-                onPress={() => openLink(part.url!)}
-                onLongPress={onLongPress}
-                style={[styles.link, mine && styles.light]}>
-                {part.text}
-              </ThemedText>
-            ) : (
-              part.text
-            ),
-          )}
+          <LinkedText
+            text={messageText(message.body, message.attachment_type)}
+            style={mine ? styles.light : undefined}
+            onLongPress={onLongPress}
+          />
         </ThemedText>
       )}
       {message.edited ? (
@@ -762,7 +752,6 @@ const styles = StyleSheet.create({
   headerTitle: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two, maxWidth: 240 },
   quote: { borderLeftWidth: 2, borderLeftColor: 'rgba(127,127,127,0.5)', paddingLeft: Spacing.two },
   light: { color: '#fff' },
-  link: { textDecorationLine: 'underline' },
   lightMuted: { color: 'rgba(255,255,255,0.8)' },
   reactionRow: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.one, marginTop: -Spacing.one },
   reactionRowMine: { justifyContent: 'flex-end' },

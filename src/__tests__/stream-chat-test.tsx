@@ -26,6 +26,13 @@ jest.mock('@/lib/realtime', () => ({
   },
 }));
 
+const mockPush = jest.fn();
+const mockOpenBrowser = jest.fn();
+
+jest.mock('expo-router', () => ({ router: { push: (...args: unknown[]) => mockPush(...args) } }));
+jest.mock('expo-web-browser', () => ({ openBrowserAsync: (...args: unknown[]) => mockOpenBrowser(...args) }));
+jest.mock('@/lib/config', () => ({ ...jest.requireActual('@/lib/config'), API_URL: 'https://nalar.africa' }));
+
 const msg = (id: number, text: string, name = 'Thabo Fan', extra: object = {}) => ({
   id,
   message: text,
@@ -406,5 +413,55 @@ describe('<StreamChat />', () => {
 
     await screen.findByText('Hello from Maseru');
     expect(screen.queryByTestId('chat-messages')).toBeNull();
+  });
+});
+
+// Links in the live chat open as they do in the inbox and circle chats.
+describe('<StreamChat /> links', () => {
+  beforeEach(() => {
+    jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    mockOpenBrowser.mockResolvedValue(undefined);
+  });
+
+  test('a Nalar link in a message opens its screen in the app', async () => {
+    mockGet.mockResolvedValue(history(msg(1, 'My shop: https://nalar.africa/creator/cr8/shop/prd2')));
+    await render(<StreamChat streamId={41} live overlay />);
+
+    await fireEvent.press(await screen.findByRole('link', { name: 'https://nalar.africa/creator/cr8/shop/prd2' }));
+
+    expect(mockPush).toHaveBeenCalledWith('/shop/prd2');
+    expect(mockOpenBrowser).not.toHaveBeenCalled();
+  });
+
+  test('a link to another site opens in the browser', async () => {
+    mockGet.mockResolvedValue(history(msg(1, 'Lyrics at www.example.com/song.')));
+    await render(<StreamChat streamId={41} live />);
+
+    await fireEvent.press(await screen.findByRole('link', { name: 'www.example.com/song' }));
+
+    expect(mockOpenBrowser).toHaveBeenCalledWith('https://www.example.com/song');
+  });
+
+  test('for the creator, a link opens and the rest of the message still opens the moderation menu', async () => {
+    mockGet.mockResolvedValue({ messages: [msg(1, 'see https://example.com')], has_more: false, can_moderate: true });
+    await render(<StreamChat streamId={41} live overlay />);
+
+    await fireEvent.press(await screen.findByRole('link', { name: 'https://example.com' }));
+    expect(mockOpenBrowser).toHaveBeenCalledWith('https://example.com');
+    expect(screen.queryByTestId('options-sheet')).toBeNull();
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Thabo Fan: see https://example.com. Tap to moderate' }));
+    expect(screen.getByTestId('options-sheet')).toBeTruthy();
+  });
+
+  test('a link in the pinned message can be tapped', async () => {
+    const rules = msg(1, 'Rules: https://nalar.africa/support', 'Sarah Creator', { is_pinned: true });
+    mockGet.mockImplementation(async (path: string) => (path.endsWith('/chat/pinned') ? [rules] : history(rules)));
+    await render(<StreamChat streamId={41} live />);
+
+    const pinned = await screen.findByTestId('pinned-message');
+    await fireEvent.press(within(pinned).getByRole('link', { name: 'https://nalar.africa/support' }));
+
+    expect(mockPush).toHaveBeenCalledWith('/support');
   });
 });

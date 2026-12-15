@@ -12,6 +12,7 @@ import {
 
 import { ChatBans } from '@/components/chat-bans';
 import { OptionsSheet, type SheetOption } from '@/components/options-sheet';
+import { LinkedText } from '@/components/linked-text';
 import { ThemedText } from '@/components/themed-text';
 import { ErrorText } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
@@ -235,7 +236,7 @@ export function StreamChat({
         {nameOf(pinned)}
       </ThemedText>
       <ThemedText type="small" style={ink} numberOfLines={3}>
-        {pinned.message}
+        <LinkedText text={pinned.message} style={ink} />
       </ThemedText>
     </View>
   ) : null;
@@ -298,7 +299,11 @@ export function StreamChat({
                     {nameOf(m)}
                   </ThemedText>
                   <ThemedText type="small" style={ink}>
-                    {m.message}
+                    <LinkedText
+                      text={m.message}
+                      style={ink}
+                      onLongPress={canModerate ? () => moderateMenu(m) : undefined}
+                    />
                   </ThemedText>
                 </>
               );
