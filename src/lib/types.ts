@@ -88,6 +88,8 @@ export type MediaDetail = {
   description?: string | null;
   creator: Creator;
   requires_payment: boolean;
+  // Mux serves it only with a token, paywall or not (a subscriber-only video, FEED-11).
+  requires_signed_playback?: boolean;
   is_unlocked: boolean;
   viewer_is_creator: boolean;
   playback_pending: boolean;

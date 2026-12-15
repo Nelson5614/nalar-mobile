@@ -77,6 +77,19 @@ describe('resolvePlayback', () => {
     expect(get).toHaveBeenCalledWith('/api/v1/media/4/playback-token');
   });
 
+  // FEED-11: a subscriber-only video has no paywall, but Mux serves it signed,
+  // so the subscriber plays it with a token, protected.
+  test('a subscriber-only video plays with a token, protected, with no paywall', async () => {
+    const { api, get } = apiReturning({ playback_token: 'tok-subs', drm_token: null, expires_in: 300 });
+
+    await expect(resolvePlayback(api, media({ requires_signed_playback: true }))).resolves.toEqual({
+      kind: 'play',
+      url: 'https://stream.mux.com/pb-1.m3u8?token=tok-subs',
+      protect: true,
+    });
+    expect(get).toHaveBeenCalledWith('/api/v1/media/4/playback-token');
+  });
+
   test('the creator watches their own paid video the same way', async () => {
     const { api } = apiReturning({ playback_token: 'tok-9' });
 

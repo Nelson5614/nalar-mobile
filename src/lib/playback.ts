@@ -24,7 +24,8 @@ export const streamUrl = (playbackId: string, token?: string, quality: Quality =
   }`;
 
 /**
- * Decides how the watch screen plays a video. Paid video always streams with a
+ * Decides how the watch screen plays a video. Paid and subscriber-only video
+ * (FEED-11) always streams with a
  * short-lived signed token and is played protected (watermark, capture
  * blocked); the server refuses a token to anyone who has not unlocked it, so
  * the locked check here only saves a round trip.
@@ -33,11 +34,13 @@ export async function resolvePlayback(api: Api, media: MediaDetail, quality: Qua
   if (media.playback_pending) return { kind: 'preparing', message: PREPARING };
   if (!media.mux_playback_id) return { kind: 'unavailable', message: UNAVAILABLE };
 
-  if (!media.requires_payment) {
+  if (!media.requires_payment && !media.requires_signed_playback) {
     return { kind: 'play', url: streamUrl(media.mux_playback_id, undefined, quality), protect: false };
   }
 
-  if (!media.is_unlocked && !media.viewer_is_creator) {
+  // A subscriber-only video shows no paywall; the server already let only
+  // subscribers this far, and refuses a token to anyone else.
+  if (media.requires_payment && !media.is_unlocked && !media.viewer_is_creator) {
     return { kind: 'locked', credits: media.required_credits ?? 0 };
   }
 
