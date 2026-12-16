@@ -57,11 +57,12 @@ jest.mock('expo-audio', () => ({
 }));
 
 const mockPush = jest.fn();
+let mockParams = { id: '7' };
 const mockOpenBrowser = jest.fn();
 const mockCopy = jest.fn();
 
 jest.mock('expo-router', () => ({
-  useLocalSearchParams: () => ({ id: '7' }),
+  useLocalSearchParams: () => mockParams,
   router: { push: (...args: unknown[]) => mockPush(...args) },
   Stack: { Screen: () => null },
 }));
@@ -90,6 +91,7 @@ const page = (messages: object[], current = 1, last = 1) => ({
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockParams = { id: '7' };
   mockJoinThread.mockReturnValue({ typing: jest.fn(), leave: jest.fn() });
   mockOpenBrowser.mockResolvedValue(undefined);
   mockCopy.mockResolvedValue(true);
@@ -373,6 +375,28 @@ describe('<Conversation />', () => {
 
     expect(await screen.findByText('older')).toBeTruthy();
     expect(mockGet).toHaveBeenLastCalledWith('/api/v1/conversations/7?page=2');
+  });
+
+  // LINK-02. Web links carry the public id. Live messages are broadcast on the
+  // numbered channel, so the thread switches to the number the API returns.
+  test('a link with a public id opens the numbered thread', async () => {
+    mockParams = { id: 'Ab12Cd34Ef56Gh78' };
+    await openThread([message(1, 'Hello')]);
+
+    expect(await screen.findByText('Hello')).toBeTruthy();
+    expect(mockGet).toHaveBeenCalledWith('/api/v1/conversations/Ab12Cd34Ef56Gh78');
+    expect(mockGet).toHaveBeenLastCalledWith('/api/v1/conversations/7');
+    expect(mockJoinThread).toHaveBeenCalledTimes(1);
+    expect(mockJoinThread.mock.calls[0][1]).toBe('7');
+  });
+
+  test('a public id that cannot be opened says so', async () => {
+    mockParams = { id: 'Ab12Cd34Ef56Gh78' };
+    mockGet.mockRejectedValue(new ApiError(403, 'You cannot open this conversation.'));
+    await render(<Conversation />);
+
+    expect(await screen.findByText('You cannot open this conversation.')).toBeTruthy();
+    expect(mockJoinThread).not.toHaveBeenCalled();
   });
 });
 
